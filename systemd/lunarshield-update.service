@@ -1,0 +1,16 @@
+[Unit]
+Description=LunarShield: patch new Lunar Client builds and publish a GitHub release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=home
+Group=home
+WorkingDirectory=/home/home/lunarshield
+EnvironmentFile=/etc/lunarshield.env
+ExecStart=/usr/bin/node /home/home/lunarshield/scripts/lunar-release.mjs --publish --repo ${GITHUB_REPO}
+TimeoutStartSec=5400
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

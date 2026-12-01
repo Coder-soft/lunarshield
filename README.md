@@ -1,0 +1,198 @@
+# LunarShield
+
+Audit the **Lunar Client** Linux launcher, then strip its ads and telemetry —
+on by default, with no UI switch that can turn them back on.
+
+LunarShield is a small, dependency-free Node CLI that:
+
+1. **Inspects** a Lunar Client AppImage and tells you exactly what it phones
+   home to and what data it sends.
+2. **Patches** the launcher's Electron bundle in a private copy.
+3. **Launches** the patched client for you.
+
+The original AppImage is never modified.
+
+```
+$ lunarshield inspect
+$ lunarshield run
+```
+
+---
+
+## What it removes
+
+| Surface | Default | After LunarShield |
+| --- | --- | --- |
+| Launcher analytics (`analytics.lunarclientprod.com/launcher/event/batch`) | **on** | endpoint rewritten to loopback + `sendEvent()` hard-disabled |
+| `settings.allowAnalyticsCollection` | `true` | forced `false`, writes coerced, toggle inert |
+| Sentry crash/error reporting (main + renderer) | **on** (1% traces) | DSNs point at `127.0.0.1:9` |
+| `settings.adsOptimization` ("optimized ads") | `true` | forced `false`, writes coerced |
+| Home / layout `ads` + `videoPromotion` | server-driven | removed from metadata before the UI sees it |
+| Overwolf performance ad (`renderOverwolfPerformanceAd`) | server-driven | pinned to `false` |
+| Overwolf **CRN** ad package | loaded | removed from `package.json` + embedded config |
+| Overwolf ad-consent (CMP) frame | shown | blocked at the network layer |
+| Playwire "watch an ad for cosmetics" prompt | shown | no creatives reach the UI; `showAds=false` |
+| In-game promotion flag (`LoginResponse.showAds` / `cornerExempt`) | server-driven | pinned to `false` / `true` |
+
+A Chromium-level deny-list is also installed for the recovered ad/analytics
+hosts, so a future build that reintroduces a call site still cannot send data.
+
+---
+
+## Quick start
+
+Requires Node.js 18.17+ and a Lunar Client AppImage
+(`Lunar Client-X.Y.Z-ow.AppImage`).
+
+```bash
+git clone <this repo> lunarshield
+cd lunarshield
+
+# 1. See what the launcher is doing (no changes)
+node bin/lunarshield.mjs inspect \
+  --appimage ~/Downloads/"Lunar Client-3.8.2-ow.AppImage"
+
+# 2. Patch + launch
+node bin/lunarshield.mjs run \
+  --appimage ~/Downloads/"Lunar Client-3.8.2-ow.AppImage"
+
+# or patch only:
+node bin/lunarshield.mjs patch
+```
+
+Install globally if you like:
+
+```bash
+npm install -g .
+lunarshield run
+```
+
+### Commands
+
+```
+lunarshield inspect [--appimage PATH]      Static audit + patch readiness
+lunarshield patch   [--appimage PATH] [--force]
+lunarshield run     [--appimage PATH] [--force] [-- ARGS...]
+lunarshield verify  [--appimage PATH] [--dir PATH]
+lunarshield rules                          List every patch rule
+lunarshield doctor                         Environment / discovery check
+```
+
+The patched tree lives in `~/.local/share/lunarshield/versions/<hash>/`.
+Each AppImage hash gets its own tree, so updating the launcher is just a new
+directory; old ones can be deleted safely.
+
+---
+
+## Verified builds
+
+| Launcher | app.asar sha256 (prefix) | inspect | patch | boot |
+| --- | --- | --- | --- | --- |
+| 3.8.2-ow | `316af83e5c3a0203` | 15/15 anchors | 26/26 checks | yes |
+| 3.7.32-ow | `a60c72a7bfb41352` | 15/15 anchors | 26/26 checks | yes |
+| 3.7.12-ow | `50a29f4946bc3c5a` | 15/15 anchors | 26/26 checks | yes |
+
+The patcher **fails closed**: if a required anchor is missing, it refuses to
+patch rather than producing a launcher that only *looks* clean. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for adding a new version.
+
+---
+
+## Hardening (Electron)
+
+On top of the ad/telemetry removal, the injected shim hardens the launcher:
+
+- **Permissions** — every permission request and check is denied.
+- **Screen capture** — `setDisplayMediaRequestHandler` returns no source.
+- **Popups** — only `http(s)`/`mailto` window opens are allowed; `javascript:`,
+  `data:` and `file:` are denied.
+- **Navigation** — navigation is confined to Lunar, Overwolf, and auth hosts;
+  anything else is opened in the system browser instead of in-app.
+- **Webviews** — any attached `<webview>` has its `preload` removed and
+  `nodeIntegration`/`contextIsolation` forced safe.
+- **External opens** — `shell.openExternal` is wrapped to the same scheme
+  allowlist.
+- **Optional sandbox** — `--sandbox` calls `app.enableSandbox()`.
+- **Optional devtools lock** — `--no-devtools` closes devtools windows.
+
+```bash
+lunarshield patch --sandbox --no-devtools   # stronger, opt-in
+lunarshield patch --no-harden               # network block only
+```
+
+These are recorded in the patch manifest and checked by `lunarshield verify`.
+
+## How the lock works
+
+Four independent layers, so there is no single switch to flip back on:
+
+1. **Defaults** — `allow-analytics-collection` and `ads-optimization` are
+   baked to `false` in the settings defaults (main + renderer bundles).
+2. **Write coercion** — the settings class's `transformSet()` returns `false`
+   for both keys, so `window.lunar.settings.set()` cannot persist `true`.
+3. **Data-flow removal** — `sendEvent()` is a no-op, the analytics URL is
+   replaced with loopback, ad metadata is stripped before reaching the redux
+   store, and the Overwolf ad package is not loaded.
+4. **Network deny-list** — the Electron session cancels requests to the
+   analytics, Sentry, Overwolf CMP and Playwire hosts.
+
+---
+
+## How the launcher works (short version)
+
+Lunar Client on Linux is an **Electron + Overwolf (`-ow`)** application:
+
+- `AppRun` execs the Electron binary, which loads `resources/app.asar`.
+- The **main process** (`dist-electron/electron/main.js`) owns settings
+  (`~/.lunarclient/settings/launcher.json`), launches the JVM, and talks to
+  `api.lunarclientprod.com`.
+- The **renderer** (`dist/assets/*.js`) is the UI.
+- The **game itself** is not shipped: the launcher downloads a JVM and a
+  `lunar.jar` (~70 MB, heavily obfuscated) from
+  `multiver-releases.lunarclientprod.com`, then boots it through Lunar's own
+  "Ichor" mod framework.
+
+Full evidence — endpoints, the analytics schema, the ad modules, and the
+verbatim strings — is in
+[docs/REVERSE-ENGINEERING.md](docs/REVERSE-ENGINEERING.md).
+Privacy inventory: [docs/PRIVACY.md](docs/PRIVACY.md).
+Safety assessment: [docs/SAFETY.md](docs/SAFETY.md).
+
+---
+
+## Important limitations
+
+- **In-game telemetry is out of scope.** The launcher is transparent and
+  patchable; `lunar.jar` is downloaded at launch, obfuscated, and changes per
+  version. LunarShield pins the in-game promotion flags the launcher controls,
+  but it does not modify `lunar.jar`.
+- **Updates.** Lunar's built-in updater may download a fresh AppImage. When
+  that happens, run `lunarshield run` again; the new build is patched into its
+  own tree.
+- **Terms of Service.** Modifying a game client can violate its ToS. This tool
+  is for your own machine, for privacy; use it with that in mind.
+- **Not a security audit of the game.** See [docs/SAFETY.md](docs/SAFETY.md)
+  for what can and cannot be concluded from a static launcher analysis.
+
+---
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+---
+
+## Automated releases (e3)
+
+`scripts/lunar-release.mjs` checks Lunar's updater feed, downloads and verifies
+a new AppImage, patches it, rebuilds a runnable AppImage, and publishes a
+GitHub release. It runs on **e3** twice a day via
+`lunarshield-update.timer`.
+
+```bash
+node scripts/lunar-release.mjs --check                 # what is latest?
+node scripts/lunar-release.mjs                         # build, no publish
+node scripts/lunar-release.mjs --publish --repo owner/name
+```
+
+See [docs/AUTOMATION.md](docs/AUTOMATION.md) for setup and the timer.

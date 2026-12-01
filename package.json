@@ -1,0 +1,32 @@
+{
+  "name": "lunarshield",
+  "version": "1.0.0",
+  "description": "Audit the Lunar Client Linux launcher and strip ads + telemetry from it, with a hard, non-disableable lock.",
+  "type": "module",
+  "bin": {
+    "lunarshield": "bin/lunarshield.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "docs"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "test": "node --test tests/",
+    "start": "node bin/lunarshield.mjs",
+    "release": "node scripts/lunar-release.mjs --publish",
+    "release:check": "node scripts/lunar-release.mjs --check"
+  },
+  "keywords": [
+    "lunar-client",
+    "adblock",
+    "telemetry",
+    "privacy",
+    "electron",
+    "asar"
+  ],
+  "license": "MIT"
+}
