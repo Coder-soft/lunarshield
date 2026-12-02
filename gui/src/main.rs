@@ -186,23 +186,39 @@ fn tail(bytes: &[u8]) -> String {
         .to_string()
 }
 
-fn client_running() -> bool {
+fn client_pids() -> Vec<u32> {
     #[cfg(target_os = "windows")]
     {
-        Command::new("tasklist")
-            .args(["/FI", "IMAGENAME eq lunarclient.exe"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("lunarclient.exe"))
-            .unwrap_or(false)
+        let out = Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq lunarclient.exe", "/FO", "CSV", "/NH"])
+            .output();
+        let mut pids = Vec::new();
+        if let Ok(o) = out {
+            for line in String::from_utf8_lossy(&o.stdout).lines() {
+                let f: Vec<&str> = line.split("\",\"").collect();
+                if f.len() > 1 {
+                    if let Ok(p) = f[1].trim_matches('"').parse::<u32>() {
+                        pids.push(p);
+                    }
+                }
+            }
+        }
+        pids
     }
     #[cfg(not(target_os = "windows"))]
     {
-        Command::new("pgrep")
-            .args(["-x", "lunarclient"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
+        match Command::new("pgrep").args(["-x", "lunarclient"]).output() {
+            Ok(o) => String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .filter_map(|l| l.trim().parse::<u32>().ok())
+                .collect(),
+            Err(_) => Vec::new(),
+        }
     }
+}
+
+fn client_running() -> bool {
+    !client_pids().is_empty()
 }
 
 #[allow(unused_variables)]
@@ -400,7 +416,7 @@ impl ShieldApp {
                 return Err("patch failed".to_string());
             }
 
-            // 3. Launch, verify a client process appears, retry up to 3 times.
+            // 3. Launch, verify a NEW client process appears, retry up to 3 times.
             let state_dir = std::env::var("XDG_STATE_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| {
@@ -412,6 +428,16 @@ impl ShieldApp {
             let log_path = state_dir.join("restart.log");
 
             for attempt in 0..3 {
+                // Never let a dying previous instance count as "started".
+                for _ in 0..20 {
+                    if client_pids().is_empty() {
+                        break;
+                    }
+                    stop_client(true);
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                let before = client_pids();
+
                 let mut cmd = Command::new("node");
                 let args: Vec<&str> = match attempt {
                     0 => vec!["bin/lunarshield.mjs", "run"],
@@ -424,7 +450,20 @@ impl ShieldApp {
                         }
                     }
                 };
-                cmd.current_dir(&repo).args(args);
+                let _ = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&log_path)
+                    .and_then(|mut f| {
+                        use std::io::Write;
+                        writeln!(
+                            f,
+                            "--- lunarshield: attempt {}/3: node {} ---",
+                            attempt + 1,
+                            args.join(" ")
+                        )
+                    });
+                cmd.current_dir(&repo).args(&args);
                 if let Ok(f) = std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
@@ -437,11 +476,23 @@ impl ShieldApp {
                 }
                 let mut child = match cmd.spawn() {
                     Ok(c) => c,
-                    Err(_) => continue,
+                    Err(e) => {
+                        let _ = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(&log_path)
+                            .and_then(|mut f| {
+                                use std::io::Write;
+                                writeln!(f, "--- spawn failed: {e} ---")
+                            });
+                        continue;
+                    }
                 };
                 let mut started = false;
-                for _ in 0..60 {
-                    if client_running() {
+                for _ in 0..90 {
+                    // A new PID (not present before this attempt) is the only
+                    // reliable signal; the old process may still be exiting.
+                    if client_pids().iter().any(|p| !before.contains(p)) {
                         started = true;
                         break;
                     }
@@ -454,6 +505,7 @@ impl ShieldApp {
                     return Ok(());
                 }
                 let _ = child.kill();
+                let _ = child.wait();
                 stop_client(true);
                 std::thread::sleep(Duration::from_millis(1000));
             }

@@ -243,6 +243,34 @@ async function cmdRun(opts) {
     process.platform === 'darwin' && p.kind === 'app'
       ? ['-a', p.root, ...(opts.passthrough.length ? ['--args', ...opts.passthrough] : [])]
       : [...launch.args, ...opts.passthrough];
+
+  // Electron picks the Wayland backend when the session says "wayland", even
+  // if WAYLAND_DISPLAY is missing/stale (no socket). That aborts with
+  // "The platform failed to initialize. Exiting." Force X11 when Wayland
+  // cannot actually be reached and an X display exists.
+  if (
+    process.platform === 'linux' &&
+    !spawnArgs.some((a) => a.startsWith('--ozone-platform')) &&
+    process.env.DISPLAY
+  ) {
+    const wl = process.env.WAYLAND_DISPLAY;
+    const runtime = process.env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? ''}`;
+    let waylandOk = false;
+    if (wl) {
+      const candidates = path.isAbsolute(wl) ? [wl] : [path.join(runtime, wl), path.join('/tmp', wl)];
+      waylandOk = candidates.some((c) => {
+        try {
+          return fs.existsSync(c);
+        } catch {
+          return false;
+        }
+      });
+    }
+    if (!waylandOk) {
+      spawnArgs.push('--ozone-platform=x11');
+      log('  display : Wayland socket unavailable, using X11');
+    }
+  }
   log(`Starting Lunar Client ${p.version} (patched)`);
   log(`  ${p.root}`);
   log('');
