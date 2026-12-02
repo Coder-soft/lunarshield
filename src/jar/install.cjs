@@ -17,7 +17,8 @@ const { patchLunarJar } = require('./patch.cjs');
 
 const SIDECAR = (jar) => `${jar}.lunarshield.json`;
 const UI_SCRIPT = 'lunarshield-ingame.js';
-const UI_TAG = `<script src="/${UI_SCRIPT}" defer></script>`;
+const UI_TAG = `<script src="${UI_SCRIPT}" defer></script>`;
+const UI_TAG_OLD = `<script src="/${UI_SCRIPT}" defer></script>`;
 
 const UI_HIDER = `(function(){
 'use strict';
@@ -104,7 +105,16 @@ function patchUiDir(dir, opts) {
     return;
   }
   const enabled = Boolean(opts && opts.hidePromos);
-  const present = html.includes(UI_TAG);
+  let present = html.includes(UI_TAG);
+  if (html.includes(UI_TAG_OLD)) {
+    html = html.split(UI_TAG_OLD).join(UI_TAG);
+    present = true;
+    try {
+      fs.writeFileSync(index, html);
+    } catch {
+      /* ignore */
+    }
+  }
 
   if (enabled) {
     try {
