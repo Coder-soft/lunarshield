@@ -5,7 +5,8 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 const SIDEBAR_ITEMS: &[&str] = &[
     "Launchpad",
@@ -165,6 +166,46 @@ fn tail(bytes: &[u8]) -> String {
         .to_string()
 }
 
+fn client_running() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq lunarclient.exe"])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("lunarclient.exe"))
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("pgrep")
+            .args(["-x", "lunarclient"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+}
+
+#[allow(unused_variables)]
+fn stop_client(force: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/IM", "lunarclient.exe", "/F"])
+            .status();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        for pat in ["mount_lunar", "lunar_client_lunarshield"] {
+            let _ = Command::new("pkill").arg("-f").arg(pat).status();
+        }
+        let mut cmd = Command::new("pkill");
+        if force {
+            cmd.arg("-9");
+        }
+        let _ = cmd.arg("-x").arg("lunarclient").status();
+    }
+}
+
 fn load_status(repo: &Path) -> StatusPayload {
     let out = Command::new("node")
         .current_dir(repo)
@@ -306,35 +347,107 @@ impl ShieldApp {
         self.message = "Applying patches…".into();
         let repo = self.repo.clone();
         let task = cx.background_executor().spawn(async move {
-            for pat in ["mount_lunar", "lunar_client_lunarshield"] {
-                let _ = Command::new("pkill").arg("-f").arg(pat).status();
+            // 1. Stop the old client and wait for it to actually exit.
+            stop_client(false);
+            for i in 0..24 {
+                if !client_running() {
+                    break;
+                }
+                if i == 12 {
+                    stop_client(true);
+                }
+                std::thread::sleep(Duration::from_millis(500));
             }
-            let _ = Command::new("pkill").arg("-x").arg("lunarclient").status();
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            Command::new("node")
+            if client_running() {
+                stop_client(true);
+                std::thread::sleep(Duration::from_millis(1000));
+            }
+
+            // 2. Patch with the saved settings.
+            let patched = match Command::new("node")
                 .current_dir(&repo)
                 .args(["bin/lunarshield.mjs", "patch", "--force"])
                 .output()
-                .map_err(|e| e.to_string())
+            {
+                Ok(o) => o.status.success(),
+                Err(_) => false,
+            };
+            if !patched {
+                return Err("patch failed".to_string());
+            }
+
+            // 3. Launch, verify a client process appears, retry up to 3 times.
+            let state_dir = std::env::var("XDG_STATE_HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| {
+                    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
+                        .join(".local/state")
+                })
+                .join("lunarshield");
+            let _ = std::fs::create_dir_all(&state_dir);
+            let log_path = state_dir.join("restart.log");
+
+            for attempt in 0..3 {
+                let mut cmd = Command::new("node");
+                let args: Vec<&str> = match attempt {
+                    0 => vec!["bin/lunarshield.mjs", "run"],
+                    1 => vec!["bin/lunarshield.mjs", "run", "--", "--ozone-platform=x11"],
+                    _ => {
+                        if std::env::var("WAYLAND_DISPLAY").is_ok() {
+                            vec!["bin/lunarshield.mjs", "run", "--", "--ozone-platform=wayland"]
+                        } else {
+                            vec!["bin/lunarshield.mjs", "run", "--", "--ozone-platform=x11"]
+                        }
+                    }
+                };
+                cmd.current_dir(&repo).args(args);
+                if let Ok(f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&log_path)
+                {
+                    if let Ok(f2) = f.try_clone() {
+                        cmd.stdout(Stdio::from(f));
+                        cmd.stderr(Stdio::from(f2));
+                    }
+                }
+                let mut child = match cmd.spawn() {
+                    Ok(c) => c,
+                    Err(_) => continue,
+                };
+                let mut started = false;
+                for _ in 0..60 {
+                    if client_running() {
+                        started = true;
+                        break;
+                    }
+                    if let Ok(Some(_)) = child.try_wait() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                if started {
+                    return Ok(());
+                }
+                let _ = child.kill();
+                stop_client(true);
+                std::thread::sleep(Duration::from_millis(1000));
+            }
+            Err("restart failed".to_string())
         });
         cx.spawn(async move |this, cx| {
             let res = task.await;
             let _ = this.update(cx, |state, cx| {
                 state.busy = false;
                 match res {
-                    Ok(o) if o.status.success() => {
+                    Ok(()) => {
                         state.status = load_status(&state.repo);
-                        let _ = Command::new("node")
-                            .current_dir(&state.repo)
-                            .args(["bin/lunarshield.mjs", "run"])
-                            .spawn();
                         state.message = "Patches applied — Lunar Client restarted".into();
                     }
-                    Ok(_) => {
-                        state.message = "Patch failed — check lunarshield logs".into();
-                    }
-                    Err(e) => {
-                        state.message = format!("Patch failed — {e}").into();
+                    Err(_) => {
+                        state.message =
+                            "Restart failed after 3 tries — see ~/.local/state/lunarshield/restart.log"
+                                .into();
                     }
                 }
                 cx.notify();
@@ -873,7 +986,7 @@ impl Render for ShieldApp {
 fn main() {
     let repo = repo_dir();
     Application::new().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1000.0), px(720.0)), cx);
+        let bounds = Bounds::centered(None, size(px(860.0), px(520.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
