@@ -1,7 +1,8 @@
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { RULES, PACKAGE_JSON_PATCH, MAIN } from './rules.mjs';
-import { SHIM_MARKER, HARDEN_MARKER } from './inject.mjs';
+import { SHIM_MARKER, HARDEN_MARKER, JAR_MARKER } from './inject.mjs';
 
 function countLiteral(haystack, needle) {
   let n = 0;
@@ -99,12 +100,21 @@ export async function verifyPatches(appDir) {
   try {
     const main = await read(MAIN);
     add('net.shim', main.includes(SHIM_MARKER), main.includes(SHIM_MARKER) ? 'ok' : 'shim marker missing');
+    add('jar.shim', main.includes(JAR_MARKER), main.includes(JAR_MARKER) ? 'ok' : 'jar hook missing');
     const wantHarden = manifest.hardening?.hardening !== false;
     if (wantHarden) {
       add('harden.shim', main.includes(HARDEN_MARKER), main.includes(HARDEN_MARKER) ? 'ok' : 'hardening block missing');
     }
   } catch {
     add('net.shim', false, 'main bundle missing');
+  }
+
+  try {
+    const runtime = path.join(path.dirname(appDir), 'lunarshield');
+    const present = ['patch.cjs', 'install.cjs'].every((f) => fs.existsSync(path.join(runtime, f)));
+    add('jar.runtime', present, present ? 'ok' : 'resources/lunarshield/patch.cjs missing');
+  } catch {
+    add('jar.runtime', false, 'could not check runtime files');
   }
 
   try {

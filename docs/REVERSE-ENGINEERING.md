@@ -261,7 +261,56 @@ of `true` is coerced back to `false`.
 
 ---
 
-## 5. What is *not* in scope
+## 5. In-game telemetry (`lunar.jar`)
+
+`lunar.jar` (sha1 `4ab6792c7ec92f81c48346eac148f6a3560acb95` for launcher 3.8.2,
+67 MB, 19,969 classes) contains a shaded **Segment analytics** SDK under
+`com/moonsworth/lunar/a/a/`:
+
+- `com/moonsworth/lunar/a/a/b.class` — client; field `basePath` and `servers`
+  list are `https://analytics.lunarclientprod.com` and
+  `https://analytics.lunarclientdev.com`.
+- `com/moonsworth/lunar/a/a/a/a.class` — batch sender; posts to
+  `/game/event/batch` (string in the constant pool).
+- `com/lunarclient/apollo/api/ApiServiceType.class` — enum with
+  `API = api.lunarclientprod.com/apollo/` (functional) and
+  `ANALYTICS = analytics.lunarclientprod.com/apollo/` (telemetry).
+
+It also embeds **Sentry** (`io.sentry`) with two DSNs:
+
+```
+https://49c0ccff7276e28e55e9e82de4addd1d@o923049.ingest.sentry.io/6029559
+https://49db0029d2304d69bd80986185f7fafd@o923049.ingest.sentry.io/6029559
+```
+
+and a separate `ingest.sentry.io` reference for the OSR (embedded browser)
+overlay in `com/moonsworth/lunar/client/ui/osr/b/d.class`.
+
+The jar is **not signed**, so class constant-pool rewrites are safe. LunarShield
+rewrites these UTF-8 constants to `127.0.0.1:9`:
+
+- `analytics.lunarclientprod.com`
+- `analytics.lunarclientdev.com`
+- `o923049.ingest.sentry.io`
+- `ingest.sentry.io`
+
+The functional `api.lunarclientprod.com/apollo/` host is left alone.
+
+### Why it is patched at launch
+
+The launcher stores artifacts in a per-launch cache and re-hashes them
+(`bulk-hash` → `sha1` compare → re-download on mismatch) before every launch.
+A disk-only edit would be detected and overwritten. Instead, the patched
+launcher prepends a hook (`resources/lunarshield/install.cjs`) that wraps
+`child_process.spawn`: when the JVM is spawned with
+`-cp <cache>/lunar.jar:...`, the jar is rewritten in place *after* the
+launcher's hash check and *before* Java starts. A sidecar avoids re-writing an
+already-patched file.
+
+This means the patch applies to **whatever `lunar.jar` that launcher version
+downloads**, including new MC versions and Lunar updates.
+
+## 6. What is *not* in scope
 
 `lunar.jar` (69.9 MB, ~19k classes) is downloaded at launch from
 `multiver-releases.lunarclientprod.com` and is obfuscated. It contains the game

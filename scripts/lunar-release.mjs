@@ -134,7 +134,9 @@ Patched, runnable AppImage. Ads and launcher telemetry are removed and locked of
 ## What was removed
 
 - Launcher analytics (\`analytics.lunarclientprod.com\`) — endpoint + \`sendEvent()\`
-- Sentry crash/error reporting — main + renderer DSNs
+- Sentry crash/error reporting — main + renderer DSNs (launcher) **and in-game \`lunar.jar\`**
+- **In-game Segment analytics** — \`lunar.jar\` telemetry hosts rewritten to loopback before the JVM starts (\`/game/event/batch\`)
+- **In-game Apollo analytics** — \`analytics.lunarclientprod.com/apollo/\` rewritten to loopback
 - \`allow-analytics-collection\` and \`ads-optimization\` defaults, forced off and write-locked
 - Layout \`ads\` / \`videoPromotion\`, Overwolf performance ad, Playwire promotions
 - Overwolf \`crn\` ad package + CMP consent
@@ -302,23 +304,28 @@ async function main() {
           compression: built.compression,
         }),
       );
-      const args = [
-        'release',
-        'create',
-        tag,
-        built.outPath,
-        `${built.outPath}.sha256`,
-        `${built.outPath}.manifest.json`,
-        '--repo',
-        opts.repo,
-        '--title',
-        `Lunar Client ${job.version} — LunarShield`,
-        '--notes-file',
-        notesFile,
-      ];
-      log(`Publishing ${tag} to ${opts.repo} ...`);
-      gh(args);
-      log(`Published ${tag}`);
+      const assets = [built.outPath, `${built.outPath}.sha256`, `${built.outPath}.manifest.json`];
+      const exists = releaseExists(opts.repo, tag);
+      if (exists) {
+        log(`Updating existing release ${tag} ...`);
+        gh(['release', 'upload', tag, ...assets, '--repo', opts.repo, '--clobber']);
+        gh(['release', 'edit', tag, '--repo', opts.repo, '--notes-file', notesFile]);
+        log(`Updated ${tag}`);
+      } else {
+        gh([
+          'release',
+          'create',
+          tag,
+          ...assets,
+          '--repo',
+          opts.repo,
+          '--title',
+          `Lunar Client ${job.version} — LunarShield`,
+          '--notes-file',
+          notesFile,
+        ]);
+        log(`Published ${tag}`);
+      }
     }
   }
   log('');

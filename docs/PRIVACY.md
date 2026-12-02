@@ -8,7 +8,10 @@ sends or stores by default on Linux, recovered from the 3.8.2-ow bundle.
 | Destination | What | Toggle in UI? |
 | --- | --- | --- |
 | `analytics.lunarclientprod.com/launcher/event/batch` | `installation_id`, optional `player_uuid`, `session_id`, `assetserver_session_id`, CPU arch, OS, OS release, launcher version, updater stream, `online`, plus ~40 event types (launch, auth, route, server, mod, settings, content, profile import/export, ad/promotion, …) | Analytics toggle (on by default) |
-| `o923049.ingest.sentry.io` + `.us` | crash/error reports, stack traces, breadcrumbs; 5% sample, 1% traces | **none** |
+| `analytics.lunarclientprod.com/game/event/batch` (**in-game `lunar.jar`**) | Segment events from the game (shaded SDK) | **none** |
+| `analytics.lunarclientprod.com/apollo/` (**in-game**) | Apollo analytics events | **none** |
+| `o923049.ingest.sentry.io` (**in-game `lunar.jar`**) | Sentry error reports from the game | **none** |
+| `o923049.ingest.sentry.io` + `.us` | crash/error reports from the launcher; 5% sample, 1% traces | **none** |
 | `content.overwolf.com/monsdk/...` | Overwolf ad-consent (CMP) page and ad personalisation | "Do Not Sell or Share my Personal Information" (buried) |
 | Overwolf ad SDK | ad impressions (`owadview.event`, `owcrn.event`), email hashes for ad capping (`owaeh`) | Optimized Ads toggle (personalisation only) |
 | `api.lunarclientprod.com/launcher/launch` | launch request incl. `installation_id`, `overwolf_muid`, OS, arch, launcher version | needed to launch |
@@ -31,6 +34,8 @@ sends or stores by default on Linux, recovered from the 3.8.2-ow bundle.
 
 - Analytics endpoint → `http://127.0.0.1:9/0`; `sendEvent()` → `return;`.
 - Both Sentry DSNs → `http://127.0.0.1:9/0`.
+- **In-game `lunar.jar`**: analytics + Apollo analytics + Sentry host constants
+  rewritten to `127.0.0.1:9` right before the JVM starts (survives re-download).
 - `allowAnalyticsCollection` / `adsOptimization` defaults → `false`, writes
   coerced to `false`.
 - Layout metadata `ads` / `videoPromotion` dropped before redux.

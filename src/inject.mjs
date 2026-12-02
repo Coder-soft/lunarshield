@@ -9,8 +9,9 @@
 // This runs in the main process (CommonJS) before the rest of main.js. Every
 // step is wrapped so a rejected API cannot stop the launcher from booting.
 
-export const SHIM_MARKER = '/*LUNARSHIELD-SHIM:v2*/';
+export const SHIM_MARKER = '/*LUNARSHIELD-SHIM:v3*/';
 export const HARDEN_MARKER = '/*LUNARSHIELD-HARDEN*/';
+export const JAR_MARKER = '/*LUNARSHIELD-JAR*/';
 
 const INTERNAL_HOST_RE =
   '(^|\\\\.)(lunarclient\\\\.com|lunarclientprod\\\\.com|lunarclientdev\\\\.com|lunarclientcdn\\\\.com|moonsworthllc\\\\.workers\\\\.dev|overwolf\\\\.com|login\\\\.live\\\\.com|login\\\\.microsoftonline\\\\.com|account\\\\.microsoft\\\\.com|xboxlive\\\\.com|minecraftservices\\\\.com|mojang\\\\.com)$';
@@ -55,6 +56,8 @@ try{const __origOpen=shell.openExternal.bind(shell);shell.openExternal=(u,o)=>__
   };
   try{app.on('session-created',install)}catch(e){}
   try{app.whenReady().then(()=>install(session.defaultSession))}catch(e){}
+  ${JAR_MARKER}
+  try{const __jp=require('node:path');require(__jp.join(process.resourcesPath||'', 'lunarshield','install.cjs')).install()}catch(e){}
   ${harden}
 }catch(e){}})();
 `;

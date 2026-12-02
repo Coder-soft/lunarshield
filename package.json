@@ -1,6 +1,6 @@
 {
   "name": "lunarshield",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Audit the Lunar Client Linux launcher and strip ads + telemetry from it, with a hard, non-disableable lock.",
   "type": "module",
   "bin": {

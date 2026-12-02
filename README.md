@@ -24,6 +24,9 @@ $ lunarshield run
 | Surface | Default | After LunarShield |
 | --- | --- | --- |
 | Launcher analytics (`analytics.lunarclientprod.com/launcher/event/batch`) | **on** | endpoint rewritten to loopback + `sendEvent()` hard-disabled |
+| **In-game Segment analytics** (`lunar.jar` → `analytics.lunarclientprod.com/game/event/batch`) | **on** | `lunar.jar` telemetry hosts rewritten to loopback on every launch |
+| **In-game Apollo analytics** (`/apollo/` on the analytics host) | **on** | host rewritten to loopback |
+| **In-game Sentry** (`lunar.jar`, two DSNs) | **on** | DSN host rewritten to loopback |
 | `settings.allowAnalyticsCollection` | `true` | forced `false`, writes coerced, toggle inert |
 | Sentry crash/error reporting (main + renderer) | **on** (1% traces) | DSNs point at `127.0.0.1:9` |
 | `settings.adsOptimization` ("optimized ads") | `true` | forced `false`, writes coerced |
@@ -162,13 +165,13 @@ Safety assessment: [docs/SAFETY.md](docs/SAFETY.md).
 
 ## Important limitations
 
-- **In-game telemetry is out of scope.** The launcher is transparent and
-  patchable; `lunar.jar` is downloaded at launch, obfuscated, and changes per
-  version. LunarShield pins the in-game promotion flags the launcher controls,
-  but it does not modify `lunar.jar`.
+- **In-game code is patched, not audited in full.** `lunar.jar` (67 MB, ~20k
+  obfuscated classes) gets its telemetry host constants rewritten before the
+  JVM starts. That stops Segment/Apollo analytics and Sentry, but the rest of
+  the obfuscated game code is not reviewed.
 - **Updates.** Lunar's built-in updater may download a fresh AppImage. When
   that happens, run `lunarshield run` again; the new build is patched into its
-  own tree.
+  own tree. The `lunar.jar` patch is re-applied automatically on every launch.
 - **Terms of Service.** Modifying a game client can violate its ToS. This tool
   is for your own machine, for privacy; use it with that in mind.
 - **Not a security audit of the game.** See [docs/SAFETY.md](docs/SAFETY.md)

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   dataHome,
   sha256File,
@@ -13,6 +14,18 @@ import {
 import { extractAsar } from './asar.mjs';
 import { applyPatches } from './patch.mjs';
 import { verifyPatches } from './verify.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const JAR_RUNTIME_FILES = ['patch.cjs', 'install.cjs'];
+
+/** Copy the lunar.jar runtime patcher next to the Electron resources. */
+async function installJarRuntime(root) {
+  const dest = path.join(root, 'resources', 'lunarshield');
+  await fsp.mkdir(dest, { recursive: true });
+  for (const f of JAR_RUNTIME_FILES) {
+    await fsp.copyFile(path.join(HERE, 'jar', f), path.join(dest, f));
+  }
+}
 
 /**
  * Ensure a patched, runnable Lunar Client tree exists for an AppImage.
@@ -36,6 +49,7 @@ export async function prepare(options = {}) {
     await extractAppImage(ai.path, root);
   }
   const version = readDesktopVersion(root) ?? versionFromName(ai.path) ?? 'unknown';
+  await installJarRuntime(root);
 
   let needPatch =
     options.force ||
