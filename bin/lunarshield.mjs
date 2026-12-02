@@ -182,6 +182,12 @@ async function cmdPatch(opts) {
     );
     for (const e of p.perf.errors ?? []) warn(`    ${e}`);
   }
+  if (p.menu) {
+    log(
+      `  menu    : ${p.menu.enabled ? 'vanilla' : 'Lunar'}${p.menu.changes.length ? ` (${p.menu.changes.length} profile(s) updated)` : ' (already applied)'}`,
+    );
+    for (const e of p.menu.errors ?? []) warn(`    ${e}`);
+  }
   log('');
   log(`Launch it with:  lunarshield run --appimage "${p.appImage}"`);
   log('');

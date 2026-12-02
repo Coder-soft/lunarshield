@@ -145,6 +145,14 @@ not the cost.
 **[inferred]** disabling `3D_SKINS` removes one skinned model per player; that
 scales with player count, which is why lobbies feel worse than single-player.
 
+### 1.6 Main menu
+
+**[observed]** `com.moonsworth.lunar.client.u.h.g.c$c` defines two main-menu
+styles, `LUNAR` (id `lunarStyle`, the default) and `VANILLA` (id
+`vanillaStyle`, "the vanilla main menu with Lunar Client elements overlayed").
+The `mainMenuStyle` key lives in each profile's `general.json`; the background
+art theme is separate (`main_menu_theme_manager.json`, `selected`/`automatic`).
+
 ### 1.6 HUD modules
 
 **[observed]** `settings/game/<profile>/mods.json` enables 40+ modules

@@ -46,6 +46,8 @@ struct Settings {
     lock_privacy: bool,
     #[serde(default = "default_perf_profile")]
     perf_profile: String,
+    #[serde(default = "default_true")]
+    vanilla_main_menu: bool,
     hide_sidebar_items: Vec<String>,
     hide_topbar_search: bool,
     hide_topbar_coins: bool,
@@ -70,6 +72,7 @@ impl Default for Settings {
             disable_launcher_desktop_entry: true,
             lock_privacy: true,
             perf_profile: default_perf_profile(),
+            vanilla_main_menu: true,
             hide_sidebar_items: Vec::new(),
             hide_topbar_search: false,
             hide_topbar_coins: false,
@@ -84,6 +87,10 @@ impl Default for Settings {
 
 fn default_perf_profile() -> String {
     "balanced".to_string()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn settings_path() -> PathBuf {
@@ -780,6 +787,18 @@ impl ShieldApp {
                             "Hide the running-instances indicator",
                             self.settings.hide_topbar_instances,
                             |s| &mut s.settings.hide_topbar_instances,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Vanilla in-game main menu") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Vanilla in-game main menu",
+                            "Use the vanilla main-menu style instead of Lunar's custom menu",
+                            self.settings.vanilla_main_menu,
+                            |s| &mut s.settings.vanilla_main_menu,
                         )
                         .into_any_element(),
                     );

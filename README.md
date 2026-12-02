@@ -118,6 +118,14 @@ every patch/launch because Lunar rewrites `options.txt` on exit.
 
 See [docs/FPS.md](docs/FPS.md) for the measured defaults and the exact keys.
 
+### In-game main menu
+
+Lunar's menu style defaults to its own (`mainMenuStyle: LUNAR`). LunarShield
+sets `mainMenuStyle: vanillaStyle` — the vanilla main menu with Lunar elements
+overlaid — in every profile's `general.json`, and pins the theme manager
+(`main_menu_theme_manager.json`) to `vanilla` so seasonal themes cannot take
+over. Toggle: **Interface → Vanilla in-game main menu**.
+
 ---
 
 ## Hardening (Electron)

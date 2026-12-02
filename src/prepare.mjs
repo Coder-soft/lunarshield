@@ -18,6 +18,7 @@ import { verifyPatches } from './verify.mjs';
 import { loadSettings, normalize } from './settings.mjs';
 import { lockPrivacySettings } from './privacy.mjs';
 import { applyPerformanceProfile } from './perf.mjs';
+import { applyVanillaMainMenu } from './menu.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const JAR_RUNTIME_FILES = ['patch.cjs', 'install.cjs'];
@@ -200,6 +201,11 @@ export async function prepare(options = {}) {
     result.perf = applyPerformanceProfile(settings.perfProfile);
   } catch (e) {
     result.perf = { profile: settings.perfProfile, applied: false, changes: [], errors: [e.message] };
+  }
+  try {
+    result.menu = applyVanillaMainMenu(settings.vanillaMainMenu);
+  } catch (e) {
+    result.menu = { enabled: settings.vanillaMainMenu, changes: [], errors: [e.message] };
   }
   return result;
 }
