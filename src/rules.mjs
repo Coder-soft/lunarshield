@@ -223,6 +223,15 @@ export const RULES = [
     replace: 'overwolf:{packages:[`overlay`]}',
   },
   {
+    id: 'launcher.disable-desktop-entry',
+    group: 'integration',
+    required: false,
+    title: 'Stop the launcher writing its own "Lunar Client" menu entry',
+    files: [MAIN],
+    find: 'uw=(e=process.env.APPIMAGE)=>{let t=ew();if(!(t&&e))return!1;',
+    replace: 'uw=(e=process.env.APPIMAGE)=>{return!1;let t=ew();if(!(t&&e))return!1;',
+  },
+  {
     id: 'ads.disable-cmp',
     group: 'ads',
     required: false,

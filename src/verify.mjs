@@ -118,6 +118,15 @@ export async function verifyPatches(appDir) {
   }
 
   try {
+    const root = path.dirname(path.dirname(appDir));
+    const text = fs.readFileSync(path.join(root, 'lunarclient.desktop'), 'utf8');
+    const branded = /^Name=Lunar Client \(LunarShield\)$/m.test(text);
+    add('desktop.branding', branded, branded ? 'ok' : 'desktop Name is not LunarShield');
+  } catch {
+    add('desktop.branding', false, 'lunarclient.desktop missing');
+  }
+
+  try {
     const pkg = JSON.parse(await fsp.readFile(path.join(appDir, 'package.json'), 'utf8'));
     const ow = pkg.overwolf ?? {};
     const crnGone = !Array.isArray(ow.packages) || !ow.packages.includes('crn');

@@ -30,8 +30,8 @@ Usage:
                                                 Check that a tree is fully patched
   lunarshield rules                             List every patch rule
   lunarshield doctor                            Environment + discovery check
-  lunarshield install-desktop [--appimage PATH] [--repo OWNER/NAME] [--force]
-                                                Put the patched client in the app menu
+  lunarshield install-desktop [--appimage PATH] [--repo OWNER/NAME] [--force] [--manual]
+                                                Put the patched client in the app menu (Gearlever if present)
 
 Options:
   --appimage PATH   Explicit Lunar Client-*.AppImage (otherwise auto-detected)
@@ -63,6 +63,7 @@ function parseArgs(argv) {
     else if (a === '--no-harden') opts.noHarden = true;
     else if (a === '--sandbox') opts.sandbox = true;
     else if (a === '--no-devtools') opts.noDevtools = true;
+    else if (a === '--manual') opts.manual = true;
     else if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '-V' || a === '--version') opts.version = true;
     else opts._.push(a);
@@ -176,15 +177,24 @@ async function cmdInstallDesktop(opts) {
     repo: opts.repo ?? DEFAULT_REPO,
     appImage: opts.appimage,
     force: opts.force,
+    manual: opts.manual,
   });
   log('');
-  log('Added to the application menu:');
-  log(`  entry : ${r.entry}`);
-  log(`  binary: ${r.dest}`);
-  if (r.icon) log(`  icon  : ${r.icon}`);
-  if (r.release) log(`  release: ${r.release.tag} (${r.release.name})`);
-  log('');
-  log('Search for "Lunar Client (LunarShield)" in your launcher.');
+  if (r.gearlever) {
+    log('Integrated through Gearlever.');
+    log(`  binary : ${r.dest}`);
+    if (r.release) log(`  release: ${r.release.tag} (${r.release.name})`);
+    log('');
+    log('Search for "Lunar Client (LunarShield)" in your launcher or Gearlever.');
+  } else {
+    log('Added to the application menu:');
+    log(`  entry : ${r.entry}`);
+    log(`  binary: ${r.dest}`);
+    if (r.icon) log(`  icon  : ${r.icon}`);
+    if (r.release) log(`  release: ${r.release.tag} (${r.release.name})`);
+    log('');
+    log('Search for "Lunar Client (LunarShield)" in your launcher.');
+  }
   log('Re-run with --force after a new release to refresh it.');
   log('');
 }

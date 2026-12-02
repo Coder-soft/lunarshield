@@ -82,12 +82,18 @@ function extractIcon(appImage, out) {
   }
 }
 
+function gearleverAvailable() {
+  const r = spawnSync('flatpak', ['info', 'it.mijorus.gearlever'], { stdio: 'ignore' });
+  return r.status === 0;
+}
+
 /**
  * Install a patched Lunar Client into the user's application menu.
  * Defaults to the latest GitHub release. Pass `appImage` to use a local,
- * already-patched AppImage instead.
+ * already-patched AppImage instead. If Gearlever is installed it is used to
+ * integrate the AppImage; otherwise a desktop entry is written directly.
  */
-export async function installDesktop({ repo = DEFAULT_REPO, appImage, force = false } = {}) {
+export async function installDesktop({ repo = DEFAULT_REPO, appImage, force = false, manual = false } = {}) {
   const appDir = path.join(dataHome(), 'app');
   await fsp.mkdir(appDir, { recursive: true });
   const dest = path.join(appDir, 'LunarClient-patched.AppImage');
@@ -102,6 +108,29 @@ export async function installDesktop({ repo = DEFAULT_REPO, appImage, force = fa
     }
   }
   await fsp.chmod(dest, 0o755);
+
+  if (!manual && gearleverAvailable()) {
+    const r = spawnSync(
+      'flatpak',
+      ['run', 'it.mijorus.gearlever', '--integrate', dest, '--yes'],
+      { stdio: 'inherit' },
+    );
+    if (r.status === 0) {
+      // Gearlever now owns the menu entry; drop any duplicates we wrote before.
+      for (const name of ['lunarshield.desktop', 'lunarclient.desktop']) {
+        try {
+          fs.rmSync(path.join(os.homedir(), '.local', 'share', 'applications', name), { force: true });
+        } catch {
+          /* ignore */
+        }
+      }
+      spawnSync('update-desktop-database', [path.join(os.homedir(), '.local', 'share', 'applications')], {
+        stdio: 'ignore',
+      });
+      return { dest, entry: null, icon: null, release, gearlever: true };
+    }
+    // fall through to a manual desktop entry if Gearlever failed
+  }
 
   const iconDir = path.join(os.homedir(), '.local', 'share', 'icons', 'hicolor', '1024x1024', 'apps');
   await fsp.mkdir(iconDir, { recursive: true });

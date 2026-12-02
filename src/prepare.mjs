@@ -28,6 +28,35 @@ async function installJarRuntime(root) {
 }
 
 /**
+ * Brand the AppImage's embedded desktop entry so Gearlever (and the launcher's
+ * own menu entry) show "Lunar Client (LunarShield)" instead of "Lunar Client".
+ */
+async function brandDesktop(root) {
+  const desktopPath = path.join(root, 'lunarclient.desktop');
+  let text;
+  try {
+    text = await fsp.readFile(desktopPath, 'utf8');
+  } catch {
+    return;
+  }
+  text = text
+    .replace(/^Name=.*$/m, 'Name=Lunar Client (LunarShield)')
+    .replace(/^Comment=.*$/m, 'Comment=Patched Lunar Client (ads and telemetry removed)')
+    .replace(/^Icon=.*$/m, 'Icon=lunarshield');
+  if (/^X-AppImage-Name=/m.test(text)) {
+    text = text.replace(/^X-AppImage-Name=.*$/m, 'X-AppImage-Name=Lunar Client (LunarShield)');
+  } else {
+    text = `${text.trimEnd()}\nX-AppImage-Name=Lunar Client (LunarShield)\n`;
+  }
+  await fsp.writeFile(desktopPath, text);
+  try {
+    await fsp.copyFile(path.join(root, 'lunarclient.png'), path.join(root, 'lunarshield.png'));
+  } catch {
+    /* icon is optional */
+  }
+}
+
+/**
  * Ensure a patched, runnable Lunar Client tree exists for an AppImage.
  * The runnable tree lives under the user's data dir, keyed by AppImage hash,
  * so each new launcher build gets its own directory and nothing is mutated
@@ -50,6 +79,7 @@ export async function prepare(options = {}) {
   }
   const version = readDesktopVersion(root) ?? versionFromName(ai.path) ?? 'unknown';
   await installJarRuntime(root);
+  await brandDesktop(root);
 
   let needPatch =
     options.force ||
