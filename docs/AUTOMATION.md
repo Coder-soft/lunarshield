@@ -59,6 +59,9 @@ journalctl -u lunarshield-update -n 100 --no-pager
 systemctl list-timers lunarshield-update.timer
 ```
 
+The service runs `git pull --ff-only` first (failures ignored), so updates to
+this repo reach e3 automatically on the next run.
+
 ## Notes and limits
 
 - **Disk**: each build needs ~1 GB of scratch under

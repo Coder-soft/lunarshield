@@ -64,6 +64,7 @@ User=home
 Group=home
 WorkingDirectory=${INSTALL_DIR}
 EnvironmentFile=/etc/lunarshield.env
+ExecStartPre=-/usr/bin/git -C ${INSTALL_DIR} pull --ff-only
 ExecStart=/usr/bin/node ${INSTALL_DIR}/scripts/lunar-release.mjs --publish --repo \${GITHUB_REPO}
 TimeoutStartSec=5400
 Nice=10

@@ -182,6 +182,12 @@ MIT. See [LICENSE](LICENSE).
 
 ---
 
+## Releases
+
+Prebuilt, patched AppImages are published automatically at
+**<https://github.com/Coder-soft/lunarshield/releases>** (one release per
+Lunar Client version, with a `.sha256` and a `.manifest.json`).
+
 ## Automated releases (e3)
 
 `scripts/lunar-release.mjs` checks Lunar's updater feed, downloads and verifies
