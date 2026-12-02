@@ -21,10 +21,15 @@ function run(cmd, args, opts = {}) {
 }
 
 export function appImageOffset(appImagePath) {
+  try {
+    fs.chmodSync(appImagePath, 0o755);
+  } catch {
+    /* already executable / read-only */
+  }
   const res = spawnSync(appImagePath, ['--appimage-offset'], { encoding: 'utf8' });
   const n = Number((res.stdout || '').trim());
   if (res.status !== 0 || !Number.isFinite(n) || n <= 0) {
-    throw new Error(`could not read AppImage offset: ${(res.stderr || '').trim()}`);
+    throw new Error(`could not read AppImage offset: ${(res.stderr || '').trim() || res.error?.message || ''}`);
   }
   return n;
 }

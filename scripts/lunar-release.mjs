@@ -105,6 +105,7 @@ async function download(url, dest, expectedSha512) {
     }
   }
   await fsp.rename(tmp, dest);
+  await fsp.chmod(dest, 0o755);
   return dest;
 }
 
