@@ -34,6 +34,9 @@ export const DEFAULT_SETTINGS = {
   hideTopbarCoins: false,
   hideTopbarInstances: false,
   hideLaunchpadNews: false,
+  hideGiftCount: false,
+  hideLaunchBackground: false,
+  hideLauncherPromos: false,
 };
 
 export const PERF_PROFILES = ['off', 'balanced', 'max'];
@@ -55,6 +58,9 @@ export const SETTING_LABELS = {
   hideTopbarCoins: 'Hide top bar coins',
   hideTopbarInstances: 'Hide running-instance pill',
   hideLaunchpadNews: 'Hide launchpad news',
+  hideGiftCount: 'Hide gift count (top bar)',
+  hideLaunchBackground: 'Hide launch hero background art',
+  hideLauncherPromos: 'Hide ads, promotions and news banners',
 };
 
 export function configDir() {

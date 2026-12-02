@@ -51,6 +51,9 @@ struct Settings {
     hide_topbar_coins: bool,
     hide_topbar_instances: bool,
     hide_launchpad_news: bool,
+    hide_gift_count: bool,
+    hide_launch_background: bool,
+    hide_launcher_promos: bool,
 }
 
 impl Default for Settings {
@@ -72,6 +75,9 @@ impl Default for Settings {
             hide_topbar_coins: false,
             hide_topbar_instances: false,
             hide_launchpad_news: false,
+            hide_gift_count: false,
+            hide_launch_background: false,
+            hide_launcher_promos: false,
         }
     }
 }
@@ -786,6 +792,42 @@ impl ShieldApp {
                             "Remove the Latest News grid from the Launchpad page",
                             self.settings.hide_launchpad_news,
                             |s| &mut s.settings.hide_launchpad_news,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide gift count") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide gift count",
+                            "Remove the gift-gauntlet counter from the top bar",
+                            self.settings.hide_gift_count,
+                            |s| &mut s.settings.hide_gift_count,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide launch background art") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide launch background art",
+                            "Plain hero background instead of the animated artwork",
+                            self.settings.hide_launch_background,
+                            |s| &mut s.settings.hide_launch_background,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide ads and promotions") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide ads and promotions",
+                            "Ad slots, hosting banners, promo cards and 'Read more' news blocks",
+                            self.settings.hide_launcher_promos,
+                            |s| &mut s.settings.hide_launcher_promos,
                         )
                         .into_any_element(),
                     );

@@ -112,12 +112,45 @@ work. `self_only` keeps your own cosmetics but skips everyone else's.
 **[inferred]** `highest` loads the smallest batch per frame — smooths frame
 time at the cost of pop-in.
 
-### 1.5 HUD modules
+### 1.5 Lunar-only render features (not vanilla)
+
+This is the part that a vanilla `options.txt` tweak does not touch.
+
+**[observed]** `settings/game/<profile>/mods.json` registers **102 modules** in
+`Default` and **36** in a fresh gameplay profile. Most are HUD widgets, but a
+few add world/entity draw work:
+
+| module | default | cost |
+| --- | --- | --- |
+| `3D_SKINS` | enabled (panelIndex 52, no `enabled:false`) | voxel skin model per visible player |
+| `MOTION_BLUR` | enabled | full-screen post-process pass |
+| `SHINY_POTS` | enabled | extra glint pass on dropped potions |
+| `ITEM_PHYSICS` | enabled | per-item tick/animation work |
+| `WAYPOINTS` | enabled in `Default` | world-space line/beam rendering |
+| `BLOCK_OUTLINE` | enabled | block overlay geometry |
+
+**[observed]** the 3D-skin settings class
+(`com.moonsworth.lunar.client.j.e.aG.f`, id `3D_SKINS`) defaults every layer on
+(`enableHat`, `enableJacket`, sleeves, pants), `showOthers = true`, and
+`renderDistanceLod = 14` blocks. So every player within 14 blocks is rebuilt as
+a voxel model with hat/jacket/sleeves/pants — the most expensive Lunar-only
+feature in a busy lobby.
+
+**[observed]** the game classpath always includes
+`lunar-entitymodelfeatures-mixins`, `lunar-entitytexturefeatures-mixins`,
+`lunar-sodium-mixins` and `lunar-moreculling-mixins`. EMF/ETF add extra model
+geometry and texture layers; the Sodium/moreculling mixins are the fast paths,
+not the cost.
+
+**[inferred]** disabling `3D_SKINS` removes one skinned model per player; that
+scales with player count, which is why lobbies feel worse than single-player.
+
+### 1.6 HUD modules
 
 **[observed]** `settings/game/<profile>/mods.json` enables 40+ modules
 (FPS, CPS, keystrokes, waypoints, scoreboard, potion effects, …). Each is a
 small render pass; on a weak GPU the aggregate is measurable but secondary to
-1.2/1.3.
+1.2/1.3/1.5.
 
 ## 2. What LunarShield changes
 
@@ -135,6 +168,8 @@ particles, entity distance 0.75, biome blend 1.
 `performance.json`: `lazyChunkLoading: high`, `entities`/`tileEntities` 32,
 `limitFps` 60, `menuFpsLimit` 60, turbo + HUD caching on.
 
+`mods.json`: `3D_SKINS.enabled = false` (no per-player voxel models).
+
 `general.json`: all cosmetic modes `self_only`, cloth cloaks / emotes / sprays /
 cosmetic particles off, locked cosmetics hidden.
 
@@ -145,7 +180,8 @@ cosmetic particles off, locked cosmetics hidden.
 
 Same, plus renderDistance 6, simulationDistance 4, AO off, mipmaps 0, clouds
 off, minimal particles, entity distance 0.5, biome blend 0,
-`lazyChunkLoading: highest`, `entities`/`tileEntities` 16.
+`lazyChunkLoading: highest`, `entities`/`tileEntities` 16, and
+`MOTION_BLUR.enabled = false`.
 
 ### Undo
 

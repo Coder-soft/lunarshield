@@ -113,6 +113,21 @@ const LUNAR_PERF = {
 };
 
 /**
+ * Lunar modules (`mods.json`) that cost frame time and are enabled by default.
+ * `3D_SKINS` renders a voxel model for every player in view (the settings
+ * class defaults `showOthers` to true); `MOTION_BLUR` is a full-screen pass.
+ */
+const LUNAR_MODS = {
+  balanced: {
+    '3D_SKINS.enabled': false,
+  },
+  max: {
+    '3D_SKINS.enabled': false,
+    'MOTION_BLUR.enabled': false,
+  },
+};
+
+/**
  * Cosmetic rendering (general.json). All of these default to EVERYONE / true
  * in `com.moonsworth.lunar.client.u.h.g.c`, which means every player in view
  * gets cloth cloaks, emotes, sprays and extra particle passes.
@@ -275,6 +290,20 @@ function deletePath(obj, parts) {
   if (parent && typeof parent === 'object') delete parent[parts[parts.length - 1]];
 }
 
+function pruneEmpty(obj, parts) {
+  for (let i = parts.length - 2; i >= 0; i -= 1) {
+    const parent = i === 0 ? obj : getPath(obj, parts.slice(0, i));
+    if (!parent || typeof parent !== 'object') return;
+    const key = parts[i];
+    const val = parent[key];
+    if (val && typeof val === 'object' && !Array.isArray(val) && Object.keys(val).length === 0) {
+      delete parent[key];
+    } else {
+      return;
+    }
+  }
+}
+
 function patchJsonFile(file, values, state, changes) {
   const before = readJson(file, {});
   if (!before || typeof before !== 'object' || Array.isArray(before)) return;
@@ -303,6 +332,7 @@ function restoreJsonFile(file, saved, changes) {
     if (want === null || want === undefined) {
       if (from !== undefined) {
         deletePath(next, parts);
+        pruneEmpty(next, parts);
         changes.push({ file, key: dotted, from, to: null });
         touched = true;
       }
@@ -400,6 +430,7 @@ export function applyPerformanceProfile(profile, opts = {}) {
     try {
       patchJsonFile(path.join(dir, 'performance.json'), LUNAR_PERF[profile], state, result.changes);
       patchJsonFile(path.join(dir, 'general.json'), COSMETIC, state, result.changes);
+      patchJsonFile(path.join(dir, 'mods.json'), LUNAR_MODS[profile], state, result.changes);
       result.files.push(dir);
     } catch (e) {
       result.errors.push(`${dir}: ${e.message}`);
