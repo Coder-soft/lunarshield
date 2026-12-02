@@ -197,7 +197,7 @@ async function buildOne({ appImage, version, work, outName }) {
   await fsp.writeFile(`${outPath}.sha256`, `${digest}  ${path.basename(outPath)}\n`);
   await fsp.writeFile(
     `${outPath}.manifest.json`,
-    `${JSON.stringify({ version, sourceVersion: version, patchedAt: manifest.patchedAt, checks: v.checks.length, rules: manifest.rules.applied.map((r) => r.id), hardening: manifest.hardening }, null, 2)}\n`,
+    `${JSON.stringify({ version, sourceVersion: version, patchedAt: manifest.patchedAt, checks: v.checks.length, rules: manifest.rules.applied.map((r) => r.id), hardening: manifest.hardening, jarPatch: true }, null, 2)}\n`,
   );
   log(`Built ${outPath} (${fmtBytes(built.size)})`);
   log(`  sha256 ${digest}`);
