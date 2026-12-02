@@ -37,7 +37,7 @@ $ lunarshield run
 | Playwire "watch an ad for cosmetics" prompt | shown | no creatives reach the UI; `showAds=false` |
 | In-game promotion flag (`LoginResponse.showAds` / `cornerExempt`) | server-driven | pinned to `false` / `true` |
 | **Privacy settings** (last seen, country flag, radio, socials, screenshot upload, gifts, wrapped, cosmetic ownership, friend requests) | friends/everyone | forced to the most private value and write-locked |
-| **Launcher chrome** | always visible | per-item sidebar hiding, top-bar hiding, launchpad-news hiding, a "Your Versions & Profiles" section (requires news visible) + "disabled by LunarShield" banner |
+| **Launcher chrome** | always visible | per-item sidebar hiding, top-bar hiding, launchpad-news hiding |
 
 A Chromium-level deny-list is also installed for the recovered ad/analytics
 hosts, so a future build that reintroduces a call site still cannot send data.

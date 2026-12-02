@@ -46,18 +46,15 @@ test('shim omits disabled features', () => {
 
 test('shim injects the banner and privacy lock when enabled', () => {
   const on = buildShim([], {
-    ui: { showBanner: true, lockPrivacy: true, hideSidebarLabels: ['Launchpad'], hideLaunchpadNews: true, showVersionsOnLaunchpad: true },
+    ui: { lockPrivacy: true, hideSidebarLabels: ['Launchpad'], hideLaunchpadNews: true, showVersionsOnLaunchpad: true },
   });
-  assert.ok(on.includes('lunarshield-banner'));
   assert.ok(on.includes('Disabled by LunarShield'));
   assert.ok(on.includes('Launchpad'));
   assert.ok(on.includes('Latest News'));
-  assert.ok(on.includes('Your Versions & Profiles'));
 
   const off = buildShim([], {
-    ui: { showBanner: false, lockPrivacy: false, hideSidebarLabels: [] },
+    ui: { lockPrivacy: false, hideSidebarLabels: [] },
   });
-  assert.ok(!off.includes('lunarshield-banner'));
   assert.ok(!off.includes('Disabled by LunarShield'));
 });
 
@@ -66,11 +63,9 @@ test('normalize filters sidebar items to known labels', () => {
   assert.deepEqual(s.hideSidebarItems, ['Servers']);
 });
 
-test('hide launchpad news forces versions section off', () => {
-  const s = normalize({ hideLaunchpadNews: true, showVersionsOnLaunchpad: true });
-  assert.equal(s.showVersionsOnLaunchpad, false);
-  const on = normalize({ hideLaunchpadNews: false, showVersionsOnLaunchpad: true });
-  assert.equal(on.showVersionsOnLaunchpad, true);
+test('hide launchpad news is kept as a boolean', () => {
+  const s = normalize({ hideLaunchpadNews: true });
+  assert.equal(s.hideLaunchpadNews, true);
 });
 
 test('privacy lock rewrites the launcher settings file', () => {

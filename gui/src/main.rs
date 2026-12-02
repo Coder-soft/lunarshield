@@ -48,8 +48,6 @@ struct Settings {
     hide_topbar_coins: bool,
     hide_topbar_instances: bool,
     hide_launchpad_news: bool,
-    show_versions_on_launchpad: bool,
-    show_banner: bool,
 }
 
 impl Default for Settings {
@@ -70,8 +68,6 @@ impl Default for Settings {
             hide_topbar_coins: false,
             hide_topbar_instances: false,
             hide_launchpad_news: false,
-            show_versions_on_launchpad: false,
-            show_banner: true,
         }
     }
 }
@@ -255,9 +251,6 @@ impl ShieldApp {
     }
 
     fn persist(&mut self) {
-        if self.settings.hide_launchpad_news {
-            self.settings.show_versions_on_launchpad = false;
-        }
         save_settings(&self.settings);
     }
 
@@ -289,10 +282,10 @@ impl ShieldApp {
                 match res {
                     Ok(o) if o.status.success() => {
                         state.status = load_status(&state.repo);
-                        state.message = format!("{ok_prefix} — {}", tail(&o.stdout)).into();
+                        state.message = ok_prefix.into();
                     }
-                    Ok(o) => {
-                        state.message = format!("Failed — {}", tail(&o.stderr)).into();
+                    Ok(_) => {
+                        state.message = "Failed — check lunarshield logs".into();
                     }
                     Err(e) => {
                         state.message = format!("Failed — {e}").into();
@@ -305,8 +298,49 @@ impl ShieldApp {
     }
 
     fn apply(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         self.persist();
-        self.spawn_command(&["patch", "--force"], "Patched", cx);
+        self.busy = true;
+        self.message = "Applying patches…".into();
+        let repo = self.repo.clone();
+        let task = cx.background_executor().spawn(async move {
+            for pat in ["mount_lunar", "lunar_client_lunarshield"] {
+                let _ = Command::new("pkill").arg("-f").arg(pat).status();
+            }
+            let _ = Command::new("pkill").arg("-x").arg("lunarclient").status();
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            Command::new("node")
+                .current_dir(&repo)
+                .args(["bin/lunarshield.mjs", "patch", "--force"])
+                .output()
+                .map_err(|e| e.to_string())
+        });
+        cx.spawn(async move |this, cx| {
+            let res = task.await;
+            let _ = this.update(cx, |state, cx| {
+                state.busy = false;
+                match res {
+                    Ok(o) if o.status.success() => {
+                        state.status = load_status(&state.repo);
+                        let _ = Command::new("node")
+                            .current_dir(&state.repo)
+                            .args(["bin/lunarshield.mjs", "run"])
+                            .spawn();
+                        state.message = "Patches applied — Lunar Client restarted".into();
+                    }
+                    Ok(_) => {
+                        state.message = "Patch failed — check lunarshield logs".into();
+                    }
+                    Err(e) => {
+                        state.message = format!("Patch failed — {e}").into();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -370,7 +404,7 @@ impl ShieldApp {
         &self,
         cx: &mut Context<Self>,
         label: &'static str,
-        desc: &'static str,
+        _desc: &'static str,
         value: bool,
         field: fn(&mut ShieldApp) -> &mut bool,
     ) -> impl IntoElement {
@@ -385,15 +419,7 @@ impl ShieldApp {
             .bg(rgb(CARD))
             .border_1()
             .border_color(rgb(BORDER))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .flex_1()
-                    .child(div().text_sm().text_color(rgb(TEXT)).child(label))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(desc)),
-            )
+            .child(div().text_sm().text_color(rgb(TEXT)).child(label))
             .child(
                 div()
                     .cursor_pointer()
@@ -430,8 +456,7 @@ impl ShieldApp {
                     .flex_col()
                     .gap_1()
                     .flex_1()
-                    .child(div().text_sm().text_color(rgb(TEXT)).child(item))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child("Hide from the launcher sidebar")),
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(item)),
             )
             .child(
                 div()
@@ -453,7 +478,7 @@ impl ShieldApp {
             )
     }
 
-    fn locked_row(&self, label: &'static str, desc: &'static str) -> impl IntoElement {
+    fn locked_row(&self, label: &'static str, _desc: &'static str) -> impl IntoElement {
         div()
             .flex()
             .justify_between()
@@ -466,15 +491,7 @@ impl ShieldApp {
             .border_1()
             .border_color(rgb(BORDER))
             .opacity(0.45)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .flex_1()
-                    .child(div().text_sm().text_color(rgb(TEXT)).child(label))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(desc)),
-            )
+            .child(div().text_sm().text_color(rgb(TEXT)).child(label))
             .child(self.switch(false))
     }
 
@@ -482,18 +499,6 @@ impl ShieldApp {
         let mut rows: Vec<AnyElement> = Vec::new();
         match self.section {
             Section::General => {
-                if self.matches("Show LunarShield banner") {
-                    rows.push(
-                        self.toggle_row(
-                            cx,
-                            "Show LunarShield banner",
-                            "Display \"ads, telemetry and privacy disabled\" on top of the launcher",
-                            self.settings.show_banner,
-                            |s| &mut s.settings.show_banner,
-                        )
-                        .into_any_element(),
-                    );
-                }
                 if self.matches("Hide launcher menu entry") {
                     rows.push(
                         self.toggle_row(
@@ -625,40 +630,6 @@ impl ShieldApp {
                         .into_any_element(),
                     );
                 }
-                if self.matches("Show versions & profiles") {
-                    if self.settings.hide_launchpad_news {
-                        rows.push(
-                            self.locked_row(
-                                "Show versions & profiles on Launchpad",
-                                "Turn off \"Hide launchpad news\" first",
-                            )
-                            .into_any_element(),
-                        );
-                    } else {
-                        rows.push(
-                            self.toggle_row(
-                                cx,
-                                "Show versions & profiles on Launchpad",
-                                "Show your versions and instance profiles in a news-style section",
-                                self.settings.show_versions_on_launchpad,
-                                |s| &mut s.settings.show_versions_on_launchpad,
-                            )
-                            .into_any_element(),
-                        );
-                    }
-                }
-                if self.matches("Show LunarShield banner") {
-                    rows.push(
-                        self.toggle_row(
-                            cx,
-                            "Show LunarShield banner",
-                            "Display the disabled notice on top of the launcher",
-                            self.settings.show_banner,
-                            |s| &mut s.settings.show_banner,
-                        )
-                        .into_any_element(),
-                    );
-                }
             }
             Section::Advanced => {
                 if self.matches("Electron hardening") {
@@ -766,31 +737,6 @@ impl ShieldApp {
 
 impl Render for ShieldApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (version, path, patched, verify) = match &self.status.selected {
-            Some(s) => (
-                s.version.clone().unwrap_or_else(|| "?".into()),
-                s.path.clone().unwrap_or_default(),
-                s.patched,
-                s.verify.as_ref().map(|v| (v.ok, v.total)).unwrap_or((false, 0)),
-            ),
-            None => (
-                "not found".to_string(),
-                self.status
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "no Lunar Client install detected".into()),
-                false,
-                (false, 0),
-            ),
-        };
-        let (status_color, status_label) = if patched && verify.0 {
-            (rgb(ACCENT), "PATCHED")
-        } else if patched {
-            (rgb(0xd29922), "NEEDS RE-PATCH")
-        } else {
-            (rgb(MUTED), "NOT PATCHED")
-        };
-
         let rows = self.section_rows(cx);
         let navs: Vec<AnyElement> = Section::ALL
             .iter()
@@ -801,58 +747,17 @@ impl Render for ShieldApp {
             .size_full()
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
+            .font_family("JetBrains Mono")
             .flex()
             .flex_col()
             // header
             .child(
                 div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
                     .px_6()
                     .py_4()
                     .border_b_1()
                     .border_color(rgb(BORDER))
-                    .child(
-                        div().flex().flex_col().gap_1().child(
-                            div().text_xl().text_color(rgb(TEXT)).child("Settings"),
-                        ).child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(MUTED))
-                                .child("LunarShield — patched Lunar Client"),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .items_end()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(MUTED))
-                                            .child(format!("Lunar Client {version}")),
-                                    )
-                                    .child(div().text_xs().text_color(rgb(0x5f5f68)).child(path)),
-                            )
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_full()
-                                    .bg(rgb(ACCENT_DIM))
-                                    .text_xs()
-                                    .text_color(status_color)
-                                    .child(status_label),
-                            ),
-                    ),
+                    .child(div().text_xl().text_color(rgb(TEXT)).child("Settings")),
             )
             // body
             .child(
@@ -919,12 +824,6 @@ impl Render for ShieldApp {
                                             .text_lg()
                                             .text_color(rgb(TEXT))
                                             .child(self.section.label()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(rgb(MUTED))
-                                            .child(self.section.subtitle()),
                                     ),
                             )
                             .child(
