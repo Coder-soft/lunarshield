@@ -47,7 +47,9 @@ downloader beyond the game artifacts themselves.
 
 - **`lunar.jar` is obfuscated and downloaded per version.** It runs inside the
   JVM with the same user privileges and can talk to the network. LunarShield
-  does not modify it.
+  rewrites its Segment/Apollo analytics and Sentry host constants to loopback
+  immediately before the JVM starts, but the remaining obfuscated game code is
+  not audited.
 - **Overwolf's `crn`/`overlay` packages** ship inside the Electron binary. They
   are closed-source SDKs; LunarShield prevents the ad package from loading and
   blocks the CMP endpoint, but does not reverse the SDK itself.
