@@ -20,6 +20,8 @@ export function buildShim(patterns, opts = {}) {
   const hardening = opts.hardening !== false;
   const sandbox = opts.sandbox === true;
   const noDevtools = opts.noDevtools === true;
+  const networkBlock = opts.networkBlock !== false;
+  const jarPatch = opts.jarPatch !== false;
 
   const harden = hardening
     ? `
@@ -49,15 +51,15 @@ try{const __origOpen=shell.openExternal.bind(shell);shell.openExternal=(u,o)=>__
   const P=${JSON.stringify(patterns)};
   const blocked=(u)=>{try{const x=new URL(u);const h=(x.host||'')+(x.pathname||'');return P.some(p=>h.includes(p))}catch(e){return false}};
   const install=(s)=>{if(!s||s.__lunarshield)return;s.__lunarshield=1;
-    try{s.webRequest.onBeforeRequest((d,cb)=>cb({cancel:blocked(d.url)}))}catch(e){}
+    ${networkBlock ? 'try{s.webRequest.onBeforeRequest((d,cb)=>cb({cancel:blocked(d.url)}))}catch(e){}' : ''}
     try{s.setPermissionRequestHandler((w,p,cb)=>cb(false))}catch(e){}
     try{s.setPermissionCheckHandler(()=>false)}catch(e){}
     try{s.setDisplayMediaRequestHandler((r,cb)=>cb({}))}catch(e){}
   };
   try{app.on('session-created',install)}catch(e){}
   try{app.whenReady().then(()=>install(session.defaultSession))}catch(e){}
-  ${JAR_MARKER}
-  try{const __jp=require('node:path');require(__jp.join(process.resourcesPath||'', 'lunarshield','install.cjs')).install()}catch(e){}
+  ${jarPatch ? `${JAR_MARKER}
+  try{const __jp=require('node:path');require(__jp.join(process.resourcesPath||'', 'lunarshield','install.cjs')).install()}catch(e){}` : ''}
   ${harden}
 }catch(e){}})();
 `;

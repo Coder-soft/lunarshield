@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { RULES, PACKAGE_JSON_PATCH, BLOCKED_PATTERNS, MAIN } from './rules.mjs';
 import { SHIM_MARKER, buildShim } from './inject.mjs';
+import { loadSettings, normalize, ruleEnabled } from './settings.mjs';
 
 function countLiteral(haystack, needle) {
   let n = 0;
@@ -122,12 +123,16 @@ async function buildReader(appDir) {
   };
 }
 
-async function resolveAll(appDir) {
+async function resolveAll(appDir, settings) {
   const { read } = await buildReader(appDir);
   const resolved = [];
   const failures = [];
   const skipped = [];
   for (const rule of RULES) {
+    if (!ruleEnabled(rule, settings)) {
+      skipped.push({ id: rule.id, detail: 'disabled in settings' });
+      continue;
+    }
     const res = await resolveRule(rule, read);
     if (res.ok) resolved.push({ rule, targets: res.targets });
     else (rule.required ? failures : skipped).push({ id: rule.id, detail: res.detail });
@@ -135,18 +140,19 @@ async function resolveAll(appDir) {
   return { resolved, failures, skipped };
 }
 
-/** Validate every rule against the extracted tree without writing anything. */
-export async function checkRules(appDir) {
-  const { failures, skipped } = await resolveAll(appDir);
+/** Validate every enabled rule against the extracted tree without writing anything. */
+export async function checkRules(appDir, settings = loadSettings()) {
+  const { failures, skipped } = await resolveAll(appDir, normalize(settings));
   return { failures, skipped };
 }
 
 /**
- * Apply all rules to an extracted app directory. Throws before writing
+ * Apply all enabled rules to an extracted app directory. Throws before writing
  * anything if a required anchor is missing.
  */
 export async function applyPatches(appDir, meta = {}) {
-  const { resolved, failures, skipped } = await resolveAll(appDir);
+  const settings = normalize(meta.settings ?? loadSettings());
+  const { resolved, failures, skipped } = await resolveAll(appDir, settings);
   if (failures.length) {
     const err = new Error(
       `refusing to patch: ${failures.length} required anchor(s) not found\n` +
@@ -180,14 +186,23 @@ export async function applyPatches(appDir, meta = {}) {
     });
   }
 
-  // Network deny-list shim.
+  // Injected Electron shim (network block, hardening, jar patch).
   let main = await read(MAIN);
   if (!main.includes(SHIM_MARKER)) {
-    await write(MAIN, buildShim(BLOCKED_PATTERNS, meta.hardening ?? {}) + main);
+    await write(
+      MAIN,
+      buildShim(settings.networkBlock ? BLOCKED_PATTERNS : [], {
+        hardening: settings.hardening,
+        sandbox: settings.sandbox,
+        noDevtools: settings.noDevtools,
+        networkBlock: settings.networkBlock,
+        jarPatch: settings.blockInGameTelemetry,
+      }) + main,
+    );
     report.applied.push({
       id: 'net.shim',
       group: 'network',
-      title: 'Inject Chromium deny-list for analytics + ad hosts',
+      title: 'Inject Electron shim (network/hardening/jar)',
       files: [MAIN],
     });
     manifestTargets.push({ id: 'net.shim', file: MAIN, kind: 'literal', find: SHIM_MARKER, replace: SHIM_MARKER });
@@ -196,19 +211,23 @@ export async function applyPatches(appDir, meta = {}) {
   }
 
   // package.json (Overwolf CRN ad package / CMP config).
-  const pkgPath = path.join(appDir, 'package.json');
-  const pkg = JSON.parse(await fsp.readFile(pkgPath, 'utf8'));
-  const result = PACKAGE_JSON_PATCH.apply(pkg);
-  if (result.changed) {
-    await fsp.writeFile(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
-    report.applied.push({
-      id: PACKAGE_JSON_PATCH.id,
-      group: 'ads',
-      title: PACKAGE_JSON_PATCH.title,
-      files: ['package.json'],
-    });
+  if (settings.blockLauncherAds) {
+    const pkgPath = path.join(appDir, 'package.json');
+    const pkg = JSON.parse(await fsp.readFile(pkgPath, 'utf8'));
+    const result = PACKAGE_JSON_PATCH.apply(pkg);
+    if (result.changed) {
+      await fsp.writeFile(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
+      report.applied.push({
+        id: PACKAGE_JSON_PATCH.id,
+        group: 'ads',
+        title: PACKAGE_JSON_PATCH.title,
+        files: ['package.json'],
+      });
+    } else {
+      report.skipped.push({ id: PACKAGE_JSON_PATCH.id, detail: result.detail });
+    }
   } else {
-    report.skipped.push({ id: PACKAGE_JSON_PATCH.id, detail: result.detail });
+    report.skipped.push({ id: PACKAGE_JSON_PATCH.id, detail: 'disabled in settings' });
   }
 
   const manifest = {
@@ -217,7 +236,12 @@ export async function applyPatches(appDir, meta = {}) {
     version: meta.version ?? null,
     asarSha256: meta.asarSha256 ?? null,
     patchedAt: new Date().toISOString(),
-    hardening: meta.hardening ?? {},
+    settings,
+    hardening: {
+      hardening: settings.hardening,
+      sandbox: settings.sandbox,
+      noDevtools: settings.noDevtools,
+    },
     rules: report,
     targets: manifestTargets,
   };

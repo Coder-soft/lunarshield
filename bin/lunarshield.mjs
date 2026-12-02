@@ -1,24 +1,37 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import os from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
 import { RULES, PACKAGE_JSON_PATCH, BLOCKED_PATTERNS } from '../src/rules.mjs';
 import { prepare } from '../src/prepare.mjs';
 import { inspect } from '../src/inspect.mjs';
 import { verifyPatches } from '../src/verify.mjs';
 import { installDesktop, DEFAULT_REPO } from '../src/desktop.mjs';
 import {
+  DEFAULT_SETTINGS,
+  SETTING_LABELS,
+  loadSettings,
+  saveSettings,
+  settingsPath,
+  normalize,
+} from '../src/settings.mjs';
+import {
   dataHome,
   cacheHome,
   resolveAppImage,
   findAppImages,
   versionFromName,
+  readDesktopVersion,
+  sha256File,
   fmtBytes,
   log,
   warn,
 } from '../src/util.mjs';
 
-const HELP = `lunarshield — audit + de-ad/de-track the Lunar Client Linux launcher
+const REPO_DIR = path.resolve(new URL('..', import.meta.url).pathname);
+
+const HELP = `lunarshield — audit + de-ad/de-track + harden the Lunar Client Linux client
 
 Usage:
   lunarshield inspect [--appimage PATH]         Static audit: endpoints, data, anchors
@@ -28,8 +41,15 @@ Usage:
                                                 Patch if needed, then launch
   lunarshield verify  [--appimage PATH] [--dir PATH]
                                                 Check that a tree is fully patched
+  lunarshield status  [--json] [--appimage PATH]
+                                                Detected version + patch state + settings
+  lunarshield settings [get|set KEY=BOOL ...|reset]
+                                                Read/write the saved patch settings
+  lunarshield autopatch [--force] [--desktop] [--appimage PATH]
+                                                Patch every detected AppImage with saved settings
   lunarshield rules                             List every patch rule
   lunarshield doctor                            Environment + discovery check
+  lunarshield gui                               Open the settings GUI (if built)
   lunarshield install-desktop [--appimage PATH] [--repo OWNER/NAME] [--force] [--manual]
                                                 Put the patched client in the app menu (Gearlever if present)
 
@@ -37,13 +57,21 @@ Options:
   --appimage PATH   Explicit Lunar Client-*.AppImage (otherwise auto-detected)
   --force           Re-extract and re-patch (after a launcher update)
   --dir PATH        (verify) check this extracted app/ directory directly
+  --json            (status) machine-readable output
+  --desktop         (autopatch) also install the auto-patching menu launcher
+  --no-ads          Do not block launcher ads
+  --no-analytics    Do not block launcher analytics
+  --no-sentry       Do not block launcher Sentry
+  --no-ingame       Do not patch in-game lunar.jar telemetry
+  --no-network      Do not install the network deny-list
   --no-harden       Disable the extra Electron hardening layer
   --sandbox         Force Electron renderer sandbox (app.enableSandbox)
   --no-devtools     Close devtools windows in the patched app
+  --keep-desktop-entry  Let the launcher write its own menu entry
   -h, --help        Show this help
   -V, --version     Print version
 
-The patched tree lives under ${dataHome()}.
+Settings are saved to ${settingsPath()} and are reused on every patch.
 The original AppImage is never modified.
 `;
 
@@ -60,15 +88,45 @@ function parseArgs(argv) {
     else if (a === '--dir') opts.dir = argv[++i];
     else if (a === '--repo') opts.repo = argv[++i];
     else if (a === '--force') opts.force = true;
+    else if (a === '--json') opts.json = true;
+    else if (a === '--desktop') opts.desktop = true;
+    else if (a === '--manual') opts.manual = true;
     else if (a === '--no-harden') opts.noHarden = true;
     else if (a === '--sandbox') opts.sandbox = true;
     else if (a === '--no-devtools') opts.noDevtools = true;
-    else if (a === '--manual') opts.manual = true;
+    else if (a === '--no-ads') opts.noAds = true;
+    else if (a === '--no-analytics') opts.noAnalytics = true;
+    else if (a === '--no-sentry') opts.noSentry = true;
+    else if (a === '--no-ingame') opts.noIngame = true;
+    else if (a === '--no-network') opts.noNetwork = true;
+    else if (a === '--keep-desktop-entry') opts.keepDesktopEntry = true;
     else if (a === '-h' || a === '--help') opts.help = true;
     else if (a === '-V' || a === '--version') opts.version = true;
     else opts._.push(a);
   }
   return opts;
+}
+
+/** Load saved settings and apply one-shot CLI overrides. */
+function settingsFromArgs(opts) {
+  const s = loadSettings();
+  if (opts.noAds) s.blockLauncherAds = false;
+  if (opts.noAnalytics) s.blockLauncherAnalytics = false;
+  if (opts.noSentry) s.blockLauncherSentry = false;
+  if (opts.noIngame) s.blockInGameTelemetry = false;
+  if (opts.noNetwork) s.networkBlock = false;
+  if (opts.noHarden) s.hardening = false;
+  if (opts.sandbox) s.sandbox = true;
+  if (opts.noDevtools) s.noDevtools = true;
+  if (opts.keepDesktopEntry) s.disableLauncherDesktopEntry = false;
+  return normalize(s);
+}
+
+function parseBool(v) {
+  const x = String(v).toLowerCase();
+  if (['1', 'true', 'on', 'yes', 'y'].includes(x)) return true;
+  if (['0', 'false', 'off', 'no', 'n'].includes(x)) return false;
+  throw new Error(`not a boolean: ${v}`);
 }
 
 function printRules() {
@@ -83,7 +141,7 @@ function printRules() {
     log(`    id: ${r.id}`);
   }
   n += 1;
-  log(`${String(n).padStart(2)}. [required] (ads) ${PACKAGE_JSON_PATCH.title}`);
+  log(`${String(n).padStart(2)}. [ads] ${PACKAGE_JSON_PATCH.title}`);
   log(`    id: ${PACKAGE_JSON_PATCH.id}`);
   log('');
   log('Network deny-list installed by the shim:');
@@ -95,16 +153,9 @@ async function cmdInspect(opts) {
   await inspect(opts);
 }
 
-function hardeningOptions(opts) {
-  return {
-    hardening: !opts.noHarden,
-    sandbox: Boolean(opts.sandbox),
-    noDevtools: Boolean(opts.noDevtools),
-  };
-}
-
 async function cmdPatch(opts) {
-  const p = await prepare({ ...opts, hardening: hardeningOptions(opts) });
+  const settings = settingsFromArgs(opts);
+  const p = await prepare({ ...opts, settings });
   const v = await verifyPatches(p.appDir);
   log('');
   log(`Launcher ${p.version} patched`);
@@ -112,10 +163,17 @@ async function cmdPatch(opts) {
   log(`  app dir : ${p.appDir}`);
   log(`  asar    : ${p.asarSha}`);
   log(`  checks  : ${v.checks.filter((c) => c.ok).length}/${v.checks.length} passed`);
-  log(`  harden  : ${!opts.noHarden ? 'on' : 'off'}${opts.sandbox ? ' + sandbox' : ''}${opts.noDevtools ? ' + no-devtools' : ''}`);
+  log(`  settings: ${describeSettings(settings)}`);
   log('');
   log(`Launch it with:  lunarshield run --appimage "${p.appImage}"`);
   log('');
+}
+
+function describeSettings(s) {
+  const on = Object.entries(SETTING_LABELS)
+    .filter(([k]) => s[k])
+    .map(([, label]) => label);
+  return on.length ? on.join(', ') : 'none';
 }
 
 async function cmdVerify(opts) {
@@ -133,7 +191,8 @@ async function cmdVerify(opts) {
     }
     return;
   }
-  const p = await prepare({ ...opts, hardening: hardeningOptions(opts) });
+  const settings = settingsFromArgs(opts);
+  const p = await prepare({ ...opts, settings });
   const v = await verifyPatches(p.appDir);
   for (const c of v.checks) log(`  ${c.ok ? 'ok  ' : 'FAIL'} ${c.id}${c.ok ? '' : ` — ${c.detail}`}`);
   log('');
@@ -146,7 +205,8 @@ async function cmdVerify(opts) {
 }
 
 async function cmdRun(opts) {
-  const p = await prepare({ ...opts, hardening: hardeningOptions(opts) });
+  const settings = settingsFromArgs(opts);
+  const p = await prepare({ ...opts, settings });
   const appRun = path.join(p.root, 'AppRun');
   if (!fs.existsSync(appRun)) throw new Error(`AppRun missing in ${p.root}`);
   log(`Starting Lunar Client ${p.version} (patched)`);
@@ -170,6 +230,136 @@ async function cmdRun(opts) {
     });
   });
   process.exitCode = code;
+}
+
+async function collectStatus(appimage) {
+  const ai = resolveAppImage(appimage);
+  const key = sha256File(ai.path).slice(0, 16);
+  const root = path.join(dataHome(), 'versions', key, 'squashfs-root');
+  const appDir = path.join(root, 'resources', 'app');
+  const patched = fs.existsSync(path.join(appDir, '.lunarshield.json'));
+  let verify = null;
+  if (patched) {
+    try {
+      const v = await verifyPatches(appDir);
+      verify = { ok: v.ok, total: v.checks.length, failed: v.checks.filter((c) => !c.ok).map((c) => c.id) };
+    } catch (e) {
+      verify = { ok: false, total: 0, failed: [e.message] };
+    }
+  }
+  return {
+    path: ai.path,
+    version: readDesktopVersion(root) ?? versionFromName(ai.path),
+    key,
+    root,
+    patched,
+    verify,
+  };
+}
+
+async function cmdStatus(opts) {
+  const settings = loadSettings();
+  let selected = null;
+  let error = null;
+  try {
+    selected = await collectStatus(opts.appimage);
+  } catch (e) {
+    error = e.message;
+  }
+  const payload = {
+    node: process.version,
+    repo: REPO_DIR,
+    settingsPath: settingsPath(),
+    settings,
+    appImages: findAppImages().map((a) => ({ path: a.path, version: a.version, size: a.size })),
+    selected,
+    error,
+  };
+  if (opts.json) {
+    log(JSON.stringify(payload, null, 2));
+    return;
+  }
+  log('');
+  log('LunarShield status');
+  log('------------------');
+  log(`settings : ${settingsPath()}`);
+  for (const [k, label] of Object.entries(SETTING_LABELS)) {
+    log(`  ${settings[k] ? '[on ]' : '[off]'} ${label}`);
+  }
+  log('');
+  if (error) log(`launcher : ${error}`);
+  else {
+    log(`launcher : ${selected.path}`);
+    log(`version  : ${selected.version ?? '?'}`);
+    log(`patched  : ${selected.patched ? 'yes' : 'no'}`);
+    if (selected.verify) {
+      log(`verify   : ${selected.verify.ok ? 'ok' : 'FAILED'} (${selected.verify.total} checks)`);
+    }
+  }
+  log('');
+}
+
+async function cmdSettings(opts) {
+  const sub = opts._[1] ?? 'get';
+  if (sub === 'set') {
+    const patch = {};
+    for (const pair of opts._.slice(2)) {
+      const eq = pair.indexOf('=');
+      if (eq === -1) throw new Error(`expected KEY=VALUE, got "${pair}"`);
+      const key = pair.slice(0, eq);
+      if (!(key in DEFAULT_SETTINGS)) throw new Error(`unknown setting: ${key}`);
+      patch[key] = parseBool(pair.slice(eq + 1));
+    }
+    const s = saveSettings(patch);
+    log(JSON.stringify(s, null, 2));
+    return;
+  }
+  if (sub === 'reset') {
+    const s = saveSettings(DEFAULT_SETTINGS);
+    log(JSON.stringify(s, null, 2));
+    return;
+  }
+  log(JSON.stringify(loadSettings(), null, 2));
+}
+
+function writeAutoLauncher() {
+  const nodePath = process.env.LUNARSHIELD_NODE ?? process.execPath;
+  const appsDir = path.join(os.homedir(), '.local', 'share', 'applications');
+  fs.mkdirSync(appsDir, { recursive: true });
+  const entry = path.join(appsDir, 'lunarshield-auto.desktop');
+  const exec = `"${nodePath}" "${path.join(REPO_DIR, 'bin', 'lunarshield.mjs')}" run`;
+  const desktop = `[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Lunar Client (LunarShield Auto)
+GenericName=Minecraft Client
+Comment=Patched Lunar Client — re-applies your saved LunarShield settings on every launch
+Exec=${exec} %U
+Terminal=false
+Categories=Game;
+StartupWMClass=lunarclient
+`;
+  fs.writeFileSync(entry, desktop);
+  spawnSync('update-desktop-database', [appsDir], { stdio: 'ignore' });
+  return entry;
+}
+
+async function cmdAutopatch(opts) {
+  const settings = settingsFromArgs(opts);
+  const list = findAppImages();
+  if (list.length === 0) throw new Error('no Lunar Client AppImage found');
+  log('');
+  log('Auto-patching detected AppImages with saved settings:');
+  for (const ai of list) {
+    const p = await prepare({ appimage: ai.path, settings, force: opts.force });
+    const v = await verifyPatches(p.appDir);
+    log(`  ${p.version ?? versionFromName(ai.path) ?? '?'}: ${v.ok ? 'patched' : 'FAILED'} (${ai.path})`);
+  }
+  if (opts.desktop) {
+    const entry = writeAutoLauncher();
+    log(`  auto launcher: ${entry}`);
+  }
+  log('');
 }
 
 async function cmdInstallDesktop(opts) {
@@ -199,13 +389,30 @@ async function cmdInstallDesktop(opts) {
   log('');
 }
 
+async function cmdGui() {
+  const bin = path.join(REPO_DIR, 'gui', 'target', 'release', 'lunarshield-gui');
+  if (!fs.existsSync(bin)) {
+    warn(`GUI is not built yet. Run: cd "${path.join(REPO_DIR, 'gui')}" && cargo build --release`);
+    process.exitCode = 1;
+    return;
+  }
+  const child = spawn(bin, [], {
+    stdio: 'inherit',
+    env: { ...process.env, LUNARSHIELD_DIR: REPO_DIR },
+  });
+  const code = await new Promise((resolve) => child.on('exit', (c) => resolve(c ?? 0)));
+  process.exitCode = code;
+}
+
 async function cmdDoctor() {
   log('');
   log('lunarshield doctor');
   log('------------------');
   log(`node           : ${process.version}`);
+  log(`repo           : ${REPO_DIR}`);
   log(`data dir       : ${dataHome()}`);
   log(`cache dir      : ${cacheHome()}`);
+  log(`settings       : ${settingsPath()}`);
   const list = findAppImages();
   if (list.length === 0) {
     log('appimages      : none found');
@@ -225,8 +432,8 @@ async function cmdDoctor() {
   log('');
   log('Notes:');
   log('  - The original AppImage is never modified.');
-  log('  - Updates create a new hash-keyed tree; re-run `lunarshield run`.');
-  log('  - In-game (lunar.jar) telemetry is out of scope for this tool.');
+  log('  - Updates create a new hash-keyed tree; `run` re-patches on launch.');
+  log('  - `autopatch` applies saved settings to every detected version.');
   log('');
 }
 
@@ -256,11 +463,23 @@ async function main() {
     case 'verify':
       await cmdVerify(opts);
       break;
+    case 'status':
+      await cmdStatus(opts);
+      break;
+    case 'settings':
+      await cmdSettings(opts);
+      break;
+    case 'autopatch':
+      await cmdAutopatch(opts);
+      break;
     case 'rules':
       printRules();
       break;
     case 'doctor':
       await cmdDoctor();
+      break;
+    case 'gui':
+      await cmdGui();
       break;
     case 'install-desktop':
       await cmdInstallDesktop(opts);

@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { RULES, PACKAGE_JSON_PATCH, MAIN } from './rules.mjs';
 import { SHIM_MARKER, HARDEN_MARKER, JAR_MARKER } from './inject.mjs';
+import { normalize, ruleEnabled } from './settings.mjs';
 
 function countLiteral(haystack, needle) {
   let n = 0;
@@ -42,17 +43,21 @@ export async function verifyPatches(appDir) {
     return s;
   };
 
-  // Every required rule must have been applied by this patcher.
+  // Every required rule that is enabled must have been applied by this patcher.
+  const settings = normalize(manifest.settings ?? {});
   const appliedIds = new Set((manifest.rules?.applied ?? []).map((r) => r.id));
   for (const rule of RULES) {
+    if (!ruleEnabled(rule, settings)) continue;
     if (rule.required && !appliedIds.has(rule.id)) {
       add(`${rule.id}:applied`, false, 'required rule was not applied');
     }
   }
-  if (!appliedIds.has(PACKAGE_JSON_PATCH.id)) {
-    add(`${PACKAGE_JSON_PATCH.id}:applied`, false, 'package.json rule was not applied');
-  } else {
-    add(`${PACKAGE_JSON_PATCH.id}:applied`, true, 'ok');
+  if (settings.blockLauncherAds) {
+    if (!appliedIds.has(PACKAGE_JSON_PATCH.id)) {
+      add(`${PACKAGE_JSON_PATCH.id}:applied`, false, 'package.json rule was not applied');
+    } else {
+      add(`${PACKAGE_JSON_PATCH.id}:applied`, true, 'ok');
+    }
   }
 
   const targets = Array.isArray(manifest.targets) ? manifest.targets : [];
@@ -99,22 +104,27 @@ export async function verifyPatches(appDir) {
 
   try {
     const main = await read(MAIN);
-    add('net.shim', main.includes(SHIM_MARKER), main.includes(SHIM_MARKER) ? 'ok' : 'shim marker missing');
-    add('jar.shim', main.includes(JAR_MARKER), main.includes(JAR_MARKER) ? 'ok' : 'jar hook missing');
-    const wantHarden = manifest.hardening?.hardening !== false;
-    if (wantHarden) {
+    if (settings.networkBlock) {
+      add('net.shim', main.includes(SHIM_MARKER), main.includes(SHIM_MARKER) ? 'ok' : 'shim marker missing');
+    }
+    if (settings.blockInGameTelemetry) {
+      add('jar.shim', main.includes(JAR_MARKER), main.includes(JAR_MARKER) ? 'ok' : 'jar hook missing');
+    }
+    if (settings.hardening) {
       add('harden.shim', main.includes(HARDEN_MARKER), main.includes(HARDEN_MARKER) ? 'ok' : 'hardening block missing');
     }
   } catch {
     add('net.shim', false, 'main bundle missing');
   }
 
-  try {
-    const runtime = path.join(path.dirname(appDir), 'lunarshield');
-    const present = ['patch.cjs', 'install.cjs'].every((f) => fs.existsSync(path.join(runtime, f)));
-    add('jar.runtime', present, present ? 'ok' : 'resources/lunarshield/patch.cjs missing');
-  } catch {
-    add('jar.runtime', false, 'could not check runtime files');
+  if (settings.blockInGameTelemetry) {
+    try {
+      const runtime = path.join(path.dirname(appDir), 'lunarshield');
+      const present = ['patch.cjs', 'install.cjs'].every((f) => fs.existsSync(path.join(runtime, f)));
+      add('jar.runtime', present, present ? 'ok' : 'resources/lunarshield/patch.cjs missing');
+    } catch {
+      add('jar.runtime', false, 'could not check runtime files');
+    }
   }
 
   try {

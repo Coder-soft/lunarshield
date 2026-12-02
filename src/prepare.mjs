@@ -14,6 +14,7 @@ import {
 import { extractAsar } from './asar.mjs';
 import { applyPatches } from './patch.mjs';
 import { verifyPatches } from './verify.mjs';
+import { loadSettings, normalize } from './settings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const JAR_RUNTIME_FILES = ['patch.cjs', 'install.cjs'];
@@ -64,6 +65,7 @@ async function brandDesktop(root) {
  */
 export async function prepare(options = {}) {
   const ai = resolveAppImage(options.appimage);
+  const settings = normalize(options.settings ?? loadSettings());
   const aiSha = sha256File(ai.path);
   const key = aiSha.slice(0, 16);
   const versionDir = path.join(dataHome(), 'versions', key);
@@ -89,14 +91,8 @@ export async function prepare(options = {}) {
   if (!needPatch) {
     const v = await verifyPatches(appDir);
     needPatch = !v.ok;
-    if (!needPatch && options.hardening) {
-      const have = v.manifest?.hardening ?? {};
-      const want = options.hardening;
-      if (
-        (have.hardening !== false) !== (want.hardening !== false) ||
-        Boolean(have.sandbox) !== Boolean(want.sandbox) ||
-        Boolean(have.noDevtools) !== Boolean(want.noDevtools)
-      ) {
+    if (!needPatch && v.manifest?.settings) {
+      if (JSON.stringify(normalize(v.manifest.settings)) !== JSON.stringify(settings)) {
         needPatch = true;
       }
     }
@@ -116,7 +112,7 @@ export async function prepare(options = {}) {
     await applyPatches(appDir, {
       version,
       asarSha256: asarSha,
-      hardening: options.hardening,
+      settings,
     });
 
     const v = await verifyPatches(appDir);

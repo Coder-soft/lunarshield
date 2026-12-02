@@ -125,6 +125,30 @@ lunarshield patch --no-harden               # network block only
 
 These are recorded in the patch manifest and checked by `lunarshield verify`.
 
+## GUI (GPUI)
+
+A native settings window lives in `gui/` (Rust + GPUI).
+
+```bash
+cd gui && cargo build --release && cd ..
+lunarshield gui
+```
+
+It exposes every patch toggle and writes the shared settings file
+`~/.config/lunarshield/settings.json`, which `patch`, `run`, `verify` and
+`autopatch` all read. **Apply patches** re-patches the detected AppImage with
+those settings; **Auto-patch launcher** adds a menu entry that runs
+`lunarshield run`, so each future Lunar update is re-patched at launch with the
+same settings.
+
+Two menu entries can coexist:
+
+- the **Gearlever** entry — a prebuilt release patched with the defaults;
+- the **Auto** entry — re-patches the newest AppImage with your saved settings
+  every launch.
+
+See [gui/README.md](gui/README.md).
+
 ## How the lock works
 
 Four independent layers, so there is no single switch to flip back on:
