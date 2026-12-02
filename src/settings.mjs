@@ -6,6 +6,17 @@ import path from 'node:path';
  * Persisted patch settings. `true` means "apply the protection".
  * The GUI and the CLI read/write the same file.
  */
+export const SIDEBAR_ITEMS = [
+  'Launchpad',
+  'Servers',
+  'Versions',
+  'Explore',
+  'Settings',
+  'Lunar Client News',
+  'Lunar Client Store',
+  'Satellite',
+];
+
 export const DEFAULT_SETTINGS = {
   blockLauncherAds: true,
   blockLauncherAnalytics: true,
@@ -17,10 +28,11 @@ export const DEFAULT_SETTINGS = {
   networkBlock: true,
   disableLauncherDesktopEntry: true,
   lockPrivacy: true,
-  hideSidebarButtons: false,
+  hideSidebarItems: [],
   hideTopbarSearch: false,
   hideTopbarCoins: false,
   hideTopbarInstances: false,
+  hideLaunchpadNews: false,
   showBanner: true,
 };
 
@@ -35,10 +47,11 @@ export const SETTING_LABELS = {
   networkBlock: 'Network deny-list',
   disableLauncherDesktopEntry: "Don't add the launcher's own menu entry",
   lockPrivacy: 'Lock privacy settings',
-  hideSidebarButtons: 'Hide sidebar buttons',
+  hideSidebarItems: 'Hide sidebar items',
   hideTopbarSearch: 'Hide top bar search',
   hideTopbarCoins: 'Hide top bar coins',
   hideTopbarInstances: 'Hide running-instance pill',
+  hideLaunchpadNews: 'Hide launchpad news',
   showBanner: 'Show LunarShield banner',
 };
 
@@ -52,10 +65,20 @@ export function settingsPath() {
 }
 
 export function normalize(input) {
-  const out = { ...DEFAULT_SETTINGS };
+  const out = { ...DEFAULT_SETTINGS, hideSidebarItems: [] };
   if (input && typeof input === 'object') {
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (typeof input[key] === 'boolean') out[key] = input[key];
+      if (key === 'hideSidebarItems') {
+        if (Array.isArray(input[key])) {
+          out.hideSidebarItems = [...new Set(input[key].filter((x) => SIDEBAR_ITEMS.includes(x)))];
+        }
+      } else if (typeof input[key] === 'boolean') {
+        out[key] = input[key];
+      }
+    }
+    // Migrate the old all-or-nothing flag.
+    if (input.hideSidebarButtons === true && out.hideSidebarItems.length === 0) {
+      out.hideSidebarItems = [...SIDEBAR_ITEMS];
     }
   }
   return out;

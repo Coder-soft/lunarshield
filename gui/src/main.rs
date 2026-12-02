@@ -1,16 +1,37 @@
 use gpui::{
-    App, Application, Bounds, Context, InteractiveElement, SharedString, StatefulInteractiveElement,
-    Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
+    AnyElement, App, Application, Bounds, Context, FocusHandle, InteractiveElement, KeyDownEvent,
+    SharedString, StatefulInteractiveElement, Styled, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, rgb, size,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const SIDEBAR_ITEMS: &[&str] = &[
+    "Launchpad",
+    "Servers",
+    "Versions",
+    "Explore",
+    "Settings",
+    "Lunar Client News",
+    "Lunar Client Store",
+    "Satellite",
+];
+
+const BG: u32 = 0x0b0b0d;
+const PANEL: u32 = 0x0f0f11;
+const CARD: u32 = 0x17171a;
+const BORDER: u32 = 0x26262b;
+const TEXT: u32 = 0xf4f4f5;
+const MUTED: u32 = 0x8b8b93;
+const ACCENT: u32 = 0x22c55e;
+const ACCENT_DIM: u32 = 0x163a24;
+
 // ---------------------------------------------------------------------------
 // Settings (shared with the Node patcher via the same JSON file)
 // ---------------------------------------------------------------------------
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 struct Settings {
     block_launcher_ads: bool,
     block_launcher_analytics: bool,
@@ -22,10 +43,11 @@ struct Settings {
     network_block: bool,
     disable_launcher_desktop_entry: bool,
     lock_privacy: bool,
-    hide_sidebar_buttons: bool,
+    hide_sidebar_items: Vec<String>,
     hide_topbar_search: bool,
     hide_topbar_coins: bool,
     hide_topbar_instances: bool,
+    hide_launchpad_news: bool,
     show_banner: bool,
 }
 
@@ -42,10 +64,11 @@ impl Default for Settings {
             network_block: true,
             disable_launcher_desktop_entry: true,
             lock_privacy: true,
-            hide_sidebar_buttons: false,
+            hide_sidebar_items: Vec::new(),
             hide_topbar_search: false,
             hide_topbar_coins: false,
             hide_topbar_instances: false,
+            hide_launchpad_news: false,
             show_banner: true,
         }
     }
@@ -106,8 +129,6 @@ struct Selected {
 #[serde(rename_all = "camelCase")]
 struct StatusPayload {
     #[serde(default)]
-    settings_path: Option<String>,
-    #[serde(default)]
     selected: Option<Selected>,
     #[serde(default)]
     error: Option<String>,
@@ -161,6 +182,48 @@ fn load_status(repo: &Path) -> StatusPayload {
 }
 
 // ---------------------------------------------------------------------------
+// Sections
+// ---------------------------------------------------------------------------
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    General,
+    Privacy,
+    Ads,
+    Interface,
+    Advanced,
+}
+
+impl Section {
+    const ALL: [Section; 5] = [
+        Section::General,
+        Section::Privacy,
+        Section::Ads,
+        Section::Interface,
+        Section::Advanced,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Section::General => "General",
+            Section::Privacy => "Privacy",
+            Section::Ads => "Ads",
+            Section::Interface => "Interface",
+            Section::Advanced => "Advanced",
+        }
+    }
+
+    fn subtitle(self) -> &'static str {
+        match self {
+            Section::General => "Launcher integration and status",
+            Section::Privacy => "Telemetry, analytics and privacy locking",
+            Section::Ads => "Ad surfaces served by Lunar/Overwolf/Playwire",
+            Section::Interface => "What the launcher shows you",
+            Section::Advanced => "Electron security and network hardening",
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
 struct ShieldApp {
@@ -169,10 +232,13 @@ struct ShieldApp {
     status: StatusPayload,
     message: SharedString,
     busy: bool,
+    section: Section,
+    search: String,
+    focus: FocusHandle,
 }
 
 impl ShieldApp {
-    fn new(repo: PathBuf) -> Self {
+    fn new(repo: PathBuf, cx: &mut Context<Self>) -> Self {
         let status = load_status(&repo);
         Self {
             repo,
@@ -180,11 +246,19 @@ impl ShieldApp {
             status,
             message: "Ready".into(),
             busy: false,
+            section: Section::General,
+            search: String::new(),
+            focus: cx.focus_handle(),
         }
     }
 
     fn persist(&self) {
         save_settings(&self.settings);
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        let q = self.search.trim().to_lowercase();
+        q.is_empty() || text.to_lowercase().contains(&q)
     }
 
     fn spawn_command(&mut self, args: &[&'static str], ok_prefix: &'static str, cx: &mut Context<Self>) {
@@ -226,7 +300,6 @@ impl ShieldApp {
     }
 
     fn apply(&mut self, cx: &mut Context<Self>) {
-        // Save first so the patcher uses exactly what is on screen.
         self.persist();
         self.spawn_command(&["patch", "--force"], "Patched", cx);
     }
@@ -241,12 +314,51 @@ impl ShieldApp {
     }
 
     fn launch(&mut self, _cx: &mut Context<Self>) {
-        // Detached: the client outlives the settings window.
         let _ = Command::new("node")
             .current_dir(&self.repo)
             .args(["bin/lunarshield.mjs", "run"])
             .spawn();
         self.message = "Launching Lunar Client…".into();
+    }
+
+    fn on_search_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let k = &event.keystroke;
+        if k.key == "backspace" {
+            self.search.pop();
+        } else if k.key == "escape" {
+            self.search.clear();
+        } else if let Some(ch) = &k.key_char {
+            if !k.modifiers.control && !k.modifiers.platform && !k.modifiers.alt {
+                self.search.push_str(ch);
+            }
+        }
+        cx.notify();
+    }
+
+    fn switch(&self, on: bool) -> impl IntoElement {
+        let (bg, fg) = if on {
+            (rgb(ACCENT), rgb(ACCENT))
+        } else {
+            (rgb(0x3f3f46), rgb(MUTED))
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .w(px(42.))
+                    .h(px(22.))
+                    .rounded_full()
+                    .bg(bg),
+            )
+            .child(
+                div()
+                    .w(px(26.))
+                    .text_xs()
+                    .text_color(fg)
+                    .child(if on { "ON" } else { "OFF" }),
+            )
     }
 
     fn toggle_row(
@@ -257,11 +369,6 @@ impl ShieldApp {
         value: bool,
         field: fn(&mut ShieldApp) -> &mut bool,
     ) -> impl IntoElement {
-        let (pill, text_color) = if value {
-            (rgb(0x2ea043), rgb(0x3fb950))
-        } else {
-            (rgb(0x30363d), rgb(0x8b98a5))
-        };
         div()
             .flex()
             .justify_between()
@@ -270,23 +377,20 @@ impl ShieldApp {
             .py_3()
             .mb_2()
             .rounded_lg()
-            .bg(rgb(0x161b22))
+            .bg(rgb(CARD))
             .border_1()
-            .border_color(rgb(0x21262d))
+            .border_color(rgb(BORDER))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
                     .flex_1()
-                    .child(div().text_sm().text_color(rgb(0xe6edf3)).child(label))
-                    .child(div().text_xs().text_color(rgb(0x8b98a5)).child(desc)),
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(label))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(desc)),
             )
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
                     .cursor_pointer()
                     .id(label)
                     .on_click(cx.listener(
@@ -298,15 +402,264 @@ impl ShieldApp {
                             cx.notify();
                         },
                     ))
-                    .child(div().w(px(46.)).h(px(24.)).rounded_md().bg(pill))
-                    .child(
-                        div()
-                            .w(px(30.))
-                            .text_xs()
-                            .text_color(text_color)
-                            .child(if value { "ON" } else { "OFF" }),
-                    ),
+                    .child(self.switch(value)),
             )
+    }
+
+    fn member_row(&self, cx: &mut Context<Self>, item: &'static str) -> impl IntoElement {
+        let on = self.settings.hide_sidebar_items.iter().any(|x| x == item);
+        div()
+            .flex()
+            .justify_between()
+            .items_center()
+            .px_4()
+            .py_2()
+            .mb_2()
+            .rounded_lg()
+            .bg(rgb(CARD))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .flex_1()
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(item))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child("Hide from the launcher sidebar")),
+            )
+            .child(
+                div()
+                    .cursor_pointer()
+                    .id(item)
+                    .on_click(cx.listener(
+                        move |this: &mut ShieldApp, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<ShieldApp>| {
+                            if let Some(i) = this.settings.hide_sidebar_items.iter().position(|x| x == item) {
+                                this.settings.hide_sidebar_items.remove(i);
+                            } else {
+                                this.settings.hide_sidebar_items.push(item.to_string());
+                            }
+                            this.persist();
+                            this.message = "Settings saved".into();
+                            cx.notify();
+                        },
+                    ))
+                    .child(self.switch(on)),
+            )
+    }
+
+    fn section_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        match self.section {
+            Section::General => {
+                if self.matches("Show LunarShield banner") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Show LunarShield banner",
+                            "Display \"ads, telemetry and privacy disabled\" on top of the launcher",
+                            self.settings.show_banner,
+                            |s| &mut s.settings.show_banner,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide launcher menu entry") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide launcher menu entry",
+                            "Stop Lunar writing its own duplicate \"Lunar Client\" menu entry",
+                            self.settings.disable_launcher_desktop_entry,
+                            |s| &mut s.settings.disable_launcher_desktop_entry,
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            Section::Privacy => {
+                if self.matches("Launcher analytics") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Block launcher analytics",
+                            "analytics.lunarclientprod.com + sendEvent()",
+                            self.settings.block_launcher_analytics,
+                            |s| &mut s.settings.block_launcher_analytics,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Launcher Sentry") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Block launcher Sentry",
+                            "Main + renderer crash/error uploads",
+                            self.settings.block_launcher_sentry,
+                            |s| &mut s.settings.block_launcher_sentry,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("In-game telemetry") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Block in-game telemetry",
+                            "Rewrite lunar.jar Segment/Apollo/Sentry hosts before the JVM starts",
+                            self.settings.block_in_game_telemetry,
+                            |s| &mut s.settings.block_in_game_telemetry,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Lock privacy settings") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Lock privacy settings",
+                            "Force no-one visibility, friend requests off, and mark the settings as disabled",
+                            self.settings.lock_privacy,
+                            |s| &mut s.settings.lock_privacy,
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            Section::Ads => {
+                if self.matches("Block launcher ads") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Block launcher ads",
+                            "Overwolf CRN, Playwire promotions, layout ad metadata",
+                            self.settings.block_launcher_ads,
+                            |s| &mut s.settings.block_launcher_ads,
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            Section::Interface => {
+                for item in SIDEBAR_ITEMS {
+                    if self.matches(item) {
+                        rows.push(self.member_row(cx, item).into_any_element());
+                    }
+                }
+                if self.matches("Hide top bar search") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide top bar search",
+                            "Hide the launcher search box",
+                            self.settings.hide_topbar_search,
+                            |s| &mut s.settings.hide_topbar_search,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide top bar coins") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide top bar coins",
+                            "Hide the coin balance in the top bar",
+                            self.settings.hide_topbar_coins,
+                            |s| &mut s.settings.hide_topbar_coins,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide running-instance pill") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide running-instance pill",
+                            "Hide the running-instances indicator",
+                            self.settings.hide_topbar_instances,
+                            |s| &mut s.settings.hide_topbar_instances,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide launchpad news") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide launchpad news",
+                            "Remove the Latest News grid from the Launchpad page",
+                            self.settings.hide_launchpad_news,
+                            |s| &mut s.settings.hide_launchpad_news,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Show LunarShield banner") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Show LunarShield banner",
+                            "Display the disabled notice on top of the launcher",
+                            self.settings.show_banner,
+                            |s| &mut s.settings.show_banner,
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            Section::Advanced => {
+                if self.matches("Electron hardening") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Electron hardening",
+                            "Permissions, navigation, webviews, external opens",
+                            self.settings.hardening,
+                            |s| &mut s.settings.hardening,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Renderer sandbox") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Renderer sandbox",
+                            "app.enableSandbox()",
+                            self.settings.sandbox,
+                            |s| &mut s.settings.sandbox,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Disable devtools") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Disable devtools",
+                            "Close devtools windows in the patched app",
+                            self.settings.no_devtools,
+                            |s| &mut s.settings.no_devtools,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Network deny-list") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Network deny-list",
+                            "Cancel analytics/Sentry/Overwolf/Playwire requests",
+                            self.settings.network_block,
+                            |s| &mut s.settings.network_block,
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+        }
+        rows
     }
 
     fn action_button(
@@ -316,8 +669,8 @@ impl ShieldApp {
         primary: bool,
         action: fn(&mut ShieldApp, &mut Context<ShieldApp>),
     ) -> impl IntoElement {
-        let bg = if primary { rgb(0x238636) } else { rgb(0x21262d) };
-        let fg = if primary { rgb(0xffffff) } else { rgb(0xe6edf3) };
+        let bg = if primary { rgb(ACCENT) } else { rgb(0x242428) };
+        let fg = if primary { rgb(0x07130b) } else { rgb(TEXT) };
         div()
             .px_4()
             .py_2()
@@ -327,11 +680,32 @@ impl ShieldApp {
             .text_color(fg)
             .cursor_pointer()
             .id(label)
-            .active(|this| this.opacity(0.8))
+            .active(|this| this.opacity(0.85))
             .child(label)
             .on_click(cx.listener(
                 move |this: &mut ShieldApp, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<ShieldApp>| {
                     action(this, cx);
+                    cx.notify();
+                },
+            ))
+    }
+
+    fn nav_item(&self, cx: &mut Context<Self>, section: Section) -> impl IntoElement {
+        let active = self.section == section;
+        div()
+            .px_3()
+            .py_2()
+            .mb_1()
+            .rounded_md()
+            .bg(if active { rgb(0x1c1c20) } else { rgb(PANEL) })
+            .text_sm()
+            .text_color(if active { rgb(TEXT) } else { rgb(MUTED) })
+            .cursor_pointer()
+            .id(section.label())
+            .child(section.label())
+            .on_click(cx.listener(
+                move |this: &mut ShieldApp, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<ShieldApp>| {
+                    this.section = section;
                     cx.notify();
                 },
             ))
@@ -345,145 +719,199 @@ impl Render for ShieldApp {
                 s.version.clone().unwrap_or_else(|| "?".into()),
                 s.path.clone().unwrap_or_default(),
                 s.patched,
-                s.verify
-                    .as_ref()
-                    .map(|v| (v.ok, v.total))
-                    .unwrap_or((false, 0)),
+                s.verify.as_ref().map(|v| (v.ok, v.total)).unwrap_or((false, 0)),
             ),
             None => (
                 "not found".to_string(),
                 self.status
                     .error
                     .clone()
-                    .unwrap_or_else(|| "no Lunar Client AppImage detected".into()),
+                    .unwrap_or_else(|| "no Lunar Client install detected".into()),
                 false,
                 (false, 0),
             ),
         };
-        let status_color = if patched && verify.0 {
-            rgb(0x3fb950)
+        let (status_color, status_label) = if patched && verify.0 {
+            (rgb(ACCENT), "PATCHED")
         } else if patched {
-            rgb(0xd29922)
+            (rgb(0xd29922), "NEEDS RE-PATCH")
         } else {
-            rgb(0x8b98a5)
+            (rgb(MUTED), "NOT PATCHED")
         };
-        let status_label = if patched && verify.0 {
-            "PATCHED"
-        } else if patched {
-            "NEEDS RE-PATCH"
-        } else {
-            "NOT PATCHED"
-        };
+
+        let rows = self.section_rows(cx);
+        let navs: Vec<AnyElement> = Section::ALL
+            .iter()
+            .map(|s| self.nav_item(cx, *s).into_any_element())
+            .collect();
 
         div()
             .size_full()
-            .bg(rgb(0x0d1117))
-            .text_color(rgb(0xe6edf3))
-            .p(px(22.))
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
             .flex()
             .flex_col()
+            // header
             .child(
                 div()
                     .flex()
                     .justify_between()
                     .items_center()
-                    .mb_4()
+                    .px_6()
+                    .py_4()
+                    .border_b_1()
+                    .border_color(rgb(BORDER))
+                    .child(
+                        div().flex().flex_col().gap_1().child(
+                            div().text_xl().text_color(rgb(TEXT)).child("Settings"),
+                        ).child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(MUTED))
+                                .child("LunarShield — patched Lunar Client"),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .items_end()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child(format!("Lunar Client {version}")),
+                                    )
+                                    .child(div().text_xs().text_color(rgb(0x5f5f68)).child(path)),
+                            )
+                            .child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_full()
+                                    .bg(rgb(ACCENT_DIM))
+                                    .text_xs()
+                                    .text_color(status_color)
+                                    .child(status_label),
+                            ),
+                    ),
+            )
+            // body
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .child(
+                        div()
+                            .w(px(210.))
+                            .h_full()
+                            .bg(rgb(PANEL))
+                            .border_r_1()
+                            .border_color(rgb(BORDER))
+                            .p_3()
+                            .flex()
+                            .flex_col()
+                            .children(navs),
+                    )
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap_1()
-                            .child(div().text_xl().child("LunarShield"))
+                            .flex_1()
+                            .p_5()
                             .child(
                                 div()
-                                    .text_xs()
-                                    .text_color(rgb(0x8b98a5))
-                                    .child("Patcher for Lunar Client — launcher + lunar.jar"),
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_3()
+                                    .py_2()
+                                    .mb_4()
+                                    .rounded_md()
+                                    .bg(rgb(PANEL))
+                                    .border_1()
+                                    .border_color(rgb(BORDER))
+                                    .track_focus(&self.focus)
+                                    .id("search-box")
+                                    .on_click(cx.listener(
+                                        |this: &mut ShieldApp, _: &gpui::ClickEvent, window: &mut Window, _cx: &mut Context<ShieldApp>| {
+                                            this.focus.focus(window);
+                                        },
+                                    ))
+                                    .on_key_down(cx.listener(Self::on_search_key))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(if self.search.is_empty() { rgb(0x5f5f68) } else { rgb(TEXT) })
+                                            .child(if self.search.is_empty() {
+                                                "Search settings…".to_string()
+                                            } else {
+                                                self.search.clone()
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .mb_3()
+                                    .child(
+                                        div()
+                                            .text_lg()
+                                            .text_color(rgb(TEXT))
+                                            .child(self.section.label()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child(self.section.subtitle()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .id("settings-rows")
+                                    .overflow_y_scroll()
+                                    .children(rows),
                             ),
-                    )
-                    .child(
-                        div()
-                            .px_3()
-                            .py_1()
-                            .rounded_full()
-                            .bg(rgb(0x161b22))
-                            .text_xs()
-                            .text_color(status_color)
-                            .child(status_label),
                     ),
             )
+            // footer
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_4()
-                    .mb_4()
-                    .rounded_lg()
-                    .bg(rgb(0x161b22))
-                    .border_1()
-                    .border_color(rgb(0x21262d))
+                    .justify_between()
+                    .items_center()
+                    .px_6()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(rgb(BORDER))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(if self.busy { rgb(0xd29922) } else { rgb(MUTED) })
+                            .child(self.message.clone()),
+                    )
                     .child(
                         div()
                             .flex()
-                            .gap_2()
                             .items_center()
-                            .child(div().text_sm().text_color(rgb(0xe6edf3)).child(format!("Lunar Client {version}")))
-                            .child(div().text_xs().text_color(status_color).child(if verify.0 {
-                                format!("· {} checks passed", verify.1)
-                            } else {
-                                "· click Apply to patch".into()
-                            })),
-                    )
-                    .child(div().text_xs().text_color(rgb(0x8b98a5)).child(path)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .id("settings-list")
-                    .overflow_y_scroll()
-                    .child(self.toggle_row(cx, "Block launcher ads", "Overwolf CRN, Playwire promotions, ad metadata", self.settings.block_launcher_ads, |s| &mut s.settings.block_launcher_ads))
-                    .child(self.toggle_row(cx, "Block launcher analytics", "analytics.lunarclientprod.com + sendEvent()", self.settings.block_launcher_analytics, |s| &mut s.settings.block_launcher_analytics))
-                    .child(self.toggle_row(cx, "Block launcher Sentry", "Main + renderer crash/error uploads", self.settings.block_launcher_sentry, |s| &mut s.settings.block_launcher_sentry))
-                    .child(self.toggle_row(cx, "Block in-game telemetry", "Rewrites lunar.jar Segment/Apollo/Sentry hosts at launch", self.settings.block_in_game_telemetry, |s| &mut s.settings.block_in_game_telemetry))
-                    .child(self.toggle_row(cx, "Electron hardening", "Permissions, navigation, webviews, external opens", self.settings.hardening, |s| &mut s.settings.hardening))
-                    .child(self.toggle_row(cx, "Renderer sandbox", "app.enableSandbox()", self.settings.sandbox, |s| &mut s.settings.sandbox))
-                    .child(self.toggle_row(cx, "Disable devtools", "Close devtools windows in the patched app", self.settings.no_devtools, |s| &mut s.settings.no_devtools))
-                    .child(self.toggle_row(cx, "Network deny-list", "Cancel analytics/Sentry/Overwolf/Playwire requests", self.settings.network_block, |s| &mut s.settings.network_block))
-                    .child(self.toggle_row(cx, "Hide launcher menu entry", "Stop Lunar writing its own duplicate menu entry", self.settings.disable_launcher_desktop_entry, |s| &mut s.settings.disable_launcher_desktop_entry))
-                    .child(self.toggle_row(cx, "Lock privacy settings", "Force no-one visibility, friend requests off, and mark the settings as disabled", self.settings.lock_privacy, |s| &mut s.settings.lock_privacy))
-                    .child(self.toggle_row(cx, "Hide sidebar buttons", "Hide Launchpad, Servers, Versions, Explore, Store, News", self.settings.hide_sidebar_buttons, |s| &mut s.settings.hide_sidebar_buttons))
-                    .child(self.toggle_row(cx, "Hide top bar search", "Hide the launcher search box", self.settings.hide_topbar_search, |s| &mut s.settings.hide_topbar_search))
-                    .child(self.toggle_row(cx, "Hide top bar coins", "Hide the coin balance in the top bar", self.settings.hide_topbar_coins, |s| &mut s.settings.hide_topbar_coins))
-                    .child(self.toggle_row(cx, "Hide running-instance pill", "Hide the running-instances indicator", self.settings.hide_topbar_instances, |s| &mut s.settings.hide_topbar_instances))
-                    .child(self.toggle_row(cx, "Show LunarShield banner", "Display 'ads, telemetry and privacy disabled by LunarShield' on top", self.settings.show_banner, |s| &mut s.settings.show_banner)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .items_center()
-                    .mt_4()
-                    .child(self.action_button(cx, "Refresh", false, |s, cx| s.refresh(cx)))
-                    .child(self.action_button(cx, "Apply patches", true, |s, cx| s.apply(cx)))
-                    .child(self.action_button(cx, "Launch", false, |s, cx| s.launch(cx)))
-                    .child(self.action_button(cx, "Auto-patch launcher", false, |s, cx| s.install_auto(cx))),
-            )
-            .child(
-                div()
-                    .mt_2()
-                    .text_xs()
-                    .text_color(rgb(0x6e7681))
-                    .child("Gearlever builds use the release defaults; the Auto-patch launcher applies these settings on every launch."),
-            )
-            .child(
-                div()
-                    .mt_3()
-                    .text_xs()
-                    .text_color(if self.busy { rgb(0xd29922) } else { rgb(0x8b98a5) })
-                    .child(self.message.clone()),
+                            .gap_2()
+                            .child(self.action_button(cx, "Refresh", false, |s, cx| s.refresh(cx)))
+                            .child(self.action_button(cx, "Auto-patch launcher", false, |s, cx| s.install_auto(cx)))
+                            .child(self.action_button(cx, "Launch", false, |s, cx| s.launch(cx)))
+                            .child(self.action_button(cx, "Apply patches", true, |s, cx| s.apply(cx))),
+                    ),
             )
     }
 }
@@ -491,17 +919,17 @@ impl Render for ShieldApp {
 fn main() {
     let repo = repo_dir();
     Application::new().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(880.0), px(760.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1000.0), px(720.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("LunarShield".into()),
+                    title: Some("LunarShield Settings".into()),
                     ..Default::default()
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| ShieldApp::new(repo.clone())),
+            |_, cx| cx.new(|cx| ShieldApp::new(repo.clone(), cx)),
         )
         .unwrap();
         cx.activate(true);

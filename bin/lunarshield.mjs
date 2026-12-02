@@ -338,7 +338,15 @@ async function cmdSettings(opts) {
       if (eq === -1) throw new Error(`expected KEY=VALUE, got "${pair}"`);
       const key = pair.slice(0, eq);
       if (!(key in DEFAULT_SETTINGS)) throw new Error(`unknown setting: ${key}`);
-      patch[key] = parseBool(pair.slice(eq + 1));
+      const raw = pair.slice(eq + 1);
+      if (key === 'hideSidebarItems') {
+        patch[key] = raw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+      } else {
+        patch[key] = parseBool(raw);
+      }
     }
     const s = saveSettings(patch);
     log(JSON.stringify(s, null, 2));

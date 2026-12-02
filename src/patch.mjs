@@ -193,10 +193,11 @@ export async function applyPatches(appDir, meta = {}) {
         jarPatch: settings.blockInGameTelemetry,
         ui: {
           showBanner: settings.showBanner,
-          hideSidebar: settings.hideSidebarButtons,
+          hideSidebarLabels: settings.hideSidebarItems,
           hideTopbarSearch: settings.hideTopbarSearch,
           hideTopbarCoins: settings.hideTopbarCoins,
           hideTopbarInstances: settings.hideTopbarInstances,
+          hideLaunchpadNews: settings.hideLaunchpadNews,
           lockPrivacy: settings.lockPrivacy,
         },
       }) + main,

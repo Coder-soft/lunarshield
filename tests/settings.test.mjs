@@ -46,17 +46,23 @@ test('shim omits disabled features', () => {
 
 test('shim injects the banner and privacy lock when enabled', () => {
   const on = buildShim([], {
-    ui: { showBanner: true, lockPrivacy: true, hideSidebar: true },
+    ui: { showBanner: true, lockPrivacy: true, hideSidebarLabels: ['Launchpad'], hideLaunchpadNews: true },
   });
   assert.ok(on.includes('lunarshield-banner'));
   assert.ok(on.includes('Disabled by LunarShield'));
   assert.ok(on.includes('Launchpad'));
+  assert.ok(on.includes('Latest News'));
 
   const off = buildShim([], {
-    ui: { showBanner: false, lockPrivacy: false, hideSidebar: false },
+    ui: { showBanner: false, lockPrivacy: false, hideSidebarLabels: [] },
   });
   assert.ok(!off.includes('lunarshield-banner'));
   assert.ok(!off.includes('Disabled by LunarShield'));
+});
+
+test('normalize filters sidebar items to known labels', () => {
+  const s = normalize({ hideSidebarItems: ['Servers', 'Nope', 'Servers'] });
+  assert.deepEqual(s.hideSidebarItems, ['Servers']);
 });
 
 test('privacy lock rewrites the launcher settings file', () => {

@@ -47,29 +47,36 @@ try{const __origOpen=shell.openExternal.bind(shell);shell.openExternal=(u,o)=>__
   const ui = opts.ui ?? {};
   const uiEnabled =
     ui.showBanner ||
-    ui.hideSidebar ||
+    (Array.isArray(ui.hideSidebarLabels) && ui.hideSidebarLabels.length > 0) ||
     ui.hideTopbarSearch ||
     ui.hideTopbarCoins ||
     ui.hideTopbarInstances ||
+    ui.hideLaunchpadNews ||
     ui.lockPrivacy;
 
   const uiScript = `(function(){var U=${JSON.stringify({
     showBanner: Boolean(ui.showBanner),
-    hideSidebar: Boolean(ui.hideSidebar),
+    hideSidebarLabels: Array.isArray(ui.hideSidebarLabels) ? ui.hideSidebarLabels : [],
     hideTopbarSearch: Boolean(ui.hideTopbarSearch),
     hideTopbarCoins: Boolean(ui.hideTopbarCoins),
     hideTopbarInstances: Boolean(ui.hideTopbarInstances),
+    hideLaunchpadNews: Boolean(ui.hideLaunchpadNews),
     lockPrivacy: Boolean(ui.lockPrivacy),
   })};var apply=function(){try{
 if(U.showBanner&&!document.getElementById('lunarshield-banner')){var b=document.createElement('div');b.id='lunarshield-banner';b.textContent='LunarShield: ads, telemetry and privacy settings are disabled.';b.style.cssText='position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#12261a;color:#7ee787;border:1px solid #2ea043;border-radius:8px;padding:5px 10px;font:12px system-ui,sans-serif;pointer-events:none;box-shadow:0 2px 8px #0008';document.body.appendChild(b);}
 if(U.lockPrivacy&&!window.__lsPrivacyPushed){window.__lsPrivacyPushed=1;try{if(window.lunar&&window.lunar.settings&&window.lunar.settings.set){var V=[['last-seen-visibility',2],['country-flag-visibility',3],['allow-friend-requests',false],['default-screenshot-upload-privacy',3],['incoming-gift-privacy',3],['wrapped-leaderboard-visibility',2],['cosmetic-ownership-visibility',2],['radio-playing-visibility',2]];for(var vi=0;vi<V.length;vi++){try{var vr=window.lunar.settings.set({id:V[vi][0],input:V[vi][1],initiator:'settings_modal'});if(vr&&vr.catch)vr.catch(function(){})}catch(e){}}}}catch(e){}}
-var clickables=document.querySelectorAll('button,a,[role="button"],[data-lc-button]');var textOf=function(e){return ((e.innerText||e.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim())};
-if(U.hideSidebar){var L=['Launchpad','Servers','Versions','Explore','Settings','Lunar Client News','Lunar Client Store','Badlion Versions','Satellite'];for(var i=0;i<clickables.length;i++){var e=clickables[i];if(L.indexOf(textOf(e))!==-1)e.style.display='none';}}
-if(U.hideTopbarSearch){var ins=document.querySelectorAll('input[placeholder*="earch"],input[type="search"]');for(var i=0;i<ins.length;i++){var p=ins[i].closest('div');(p||ins[i]).style.display='none';}}
+var clickables=document.querySelectorAll('button,a,[role="button"],[data-lc-button]');var textOf=function(e){return ((e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||e.getAttribute('data-tooltip')||e.getAttribute('data-tip')||'').replace(/\\s+/g,' ').trim())};
+if(U.hideSidebarLabels&&U.hideSidebarLabels.length){for(var i=0;i<clickables.length;i++){var e=clickables[i];if(U.hideSidebarLabels.indexOf(textOf(e))!==-1)e.style.display='none';}
+var side=[].filter.call(document.querySelectorAll('button,a,[role="button"],[data-lc-button]'),function(e){var r=e.getBoundingClientRect();return r.left>=0&&r.left<=24&&r.width>=30&&r.width<=70&&r.height>=30&&r.height<=70&&r.top>0;}).sort(function(a,b){return a.getBoundingClientRect().top-b.getBoundingClientRect().top;});
+if(side.length>=7){var IDX={'Launchpad':0,'Versions':1,'Explore':2,'Servers':3,'Satellite':4,'Lunar Client News':5,'Lunar Client Store':6,'Settings':8};for(var si=0;si<U.hideSidebarLabels.length;si++){var ix=IDX[U.hideSidebarLabels[si]];if(ix!==undefined&&side[ix])side[ix].style.display='none';}}}
+if(U.hideTopbarSearch){var ins=document.querySelectorAll('input[placeholder*="earch"],input[type="search"],[aria-label="Search"]');for(var i=0;i<ins.length;i++){ins[i].style.display='none';}}
 if(U.hideTopbarCoins){var cs=document.querySelectorAll('[aria-label*="coin" i],[title*="coin" i]');for(var i=0;i<cs.length;i++)cs[i].style.display='none';}
-if(U.hideTopbarInstances){for(var i=0;i<clickables.length;i++){if(/running instance/i.test(textOf(clickables[i])))clickables[i].style.display='none';}}
+if(U.hideTopbarInstances){var ris=document.querySelectorAll('[aria-label*="running" i],[aria-label*="instance" i]');for(var i=0;i<ris.length;i++)ris[i].style.display='none';for(var i=0;i<clickables.length;i++){if(/running instance/i.test(textOf(clickables[i])))clickables[i].style.display='none';}}
+if(U.hideLaunchpadNews){var cands=document.querySelectorAll('div,section');var hdr=null;for(var i=0;i<cands.length;i++){var t=cands[i].innerText||'';if(t.indexOf('Latest News')!==-1&&t.indexOf('Explore the Lunarverse')!==-1){if(!hdr||t.length<(hdr.innerText||'').length)hdr=cands[i];}}if(hdr){hdr.style.display='none';var hid=0;var nx=hdr.nextElementSibling;while(nx&&hid<2){if(nx.getBoundingClientRect().height>100){nx.style.display='none';hid++;}nx=nx.nextElementSibling;}if(hid===0&&hdr.parentElement&&hdr.parentElement.getBoundingClientRect().height<600){hdr.parentElement.style.display='none';}}}
 if(U.lockPrivacy){var P=['Last Seen Visibility','Country Flag Visibility','Radio Playing Visibility','Social Visibility','Friend Requests','Screenshot Upload Privacy','Incoming Gift Privacy','Wrapped Leaderboard','Cosmetic Ownership'];var sw=document.querySelectorAll('[data-state],button,[role="switch"]');for(var i=0;i<sw.length;i++){var e=sw[i];var p=e;for(var d=0;d<4&&p;d++){var t=p.innerText||'';for(var j=0;j<P.length;j++){if(t.indexOf(P[j])!==-1){e.style.pointerEvents='none';e.style.opacity='0.55';if(!p.querySelector('.lunarshield-lock')){var s=document.createElement('span');s.className='lunarshield-lock';s.textContent='Disabled by LunarShield';s.style.cssText='margin-left:8px;font:10px system-ui;color:#7ee787';p.appendChild(s);}d=99;break;}}p=p.parentElement;}}}
 }catch(e){}};apply();try{var mo=new MutationObserver(function(){clearTimeout(window.__lsT);window.__lsT=setTimeout(apply,250);});mo.observe(document.documentElement,{childList:true,subtree:true});}catch(e){}})();`;
+
+  const dumpScript = `JSON.stringify([...document.querySelectorAll('button,a,[role="button"],[data-lc-button]')].map(function(e){var r=e.getBoundingClientRect();var at={};for(var i=0;i<e.attributes.length;i++){var a=e.attributes[i];if(a.name.indexOf('data-')===0||a.name.indexOf('aria-')===0||a.name==='title'||a.name==='href')at[a.name]=a.value.slice(0,80)}return {t:(e.innerText||'').replace(/\\s+/g,' ').trim().slice(0,40),attrs:at,l:Math.round(r.left),t2:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)}}))`;
 
   const uiBlock = uiEnabled
     ? `
@@ -80,6 +87,10 @@ try{app.on('web-contents-created',(e,c)=>__lsInstallUI(c))}catch(e){}
 try{app.whenReady().then(()=>{try{for(const c of require('electron').webContents.getAllWebContents())__lsInstallUI(c)}catch(e){}})}catch(e){}
 `
     : '';
+
+  const dumpBlock = `
+try{if(process.env.LUNARSHIELD_DUMP_DOM){app.whenReady().then(()=>setTimeout(()=>{try{for(const c of require('electron').webContents.getAllWebContents()){try{var r=c.executeJavaScript(${JSON.stringify(dumpScript)},true);if(r&&r.then)r.then(t=>console.log('LUNARSHIELD_DOM',t)).catch(()=>{})}catch(e){}}}catch(e){}},7000))}}catch(e){}
+`;
 
   return `${SHIM_MARKER}
 ;(()=>{try{
@@ -99,6 +110,7 @@ try{app.whenReady().then(()=>{try{for(const c of require('electron').webContents
   try{const __jp=require('node:path');require(__jp.join(process.resourcesPath||'', 'lunarshield','install.cjs')).install()}catch(e){}` : ''}
   ${harden}
   ${uiBlock}
+  ${dumpBlock}
 }catch(e){}})();
 `;
 }
