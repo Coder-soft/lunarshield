@@ -87,6 +87,31 @@ function gearleverAvailable() {
   return r.status === 0;
 }
 
+function gearleverInstalled() {
+  const r = spawnSync(
+    'flatpak',
+    ['run', 'it.mijorus.gearlever', '--list-installed', '--json'],
+    { encoding: 'utf8' },
+  );
+  if (r.status !== 0) return [];
+  try {
+    return JSON.parse(r.stdout).installed ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function removeOldGearleverEntries() {
+  const old = gearleverInstalled().filter((a) =>
+    String(a.name ?? '').startsWith('Lunar Client (LunarShield)'),
+  );
+  for (const a of old) {
+    spawnSync('flatpak', ['run', 'it.mijorus.gearlever', '--remove', a.path, '--yes'], {
+      stdio: 'ignore',
+    });
+  }
+}
+
 /**
  * Install a patched Lunar Client into the user's application menu.
  * Defaults to the latest GitHub release. Pass `appImage` to use a local,
@@ -110,6 +135,8 @@ export async function installDesktop({ repo = DEFAULT_REPO, appImage, force = fa
   await fsp.chmod(dest, 0o755);
 
   if (!manual && gearleverAvailable()) {
+    // Replace any previous LunarShield build so versions don't pile up.
+    removeOldGearleverEntries();
     const r = spawnSync(
       'flatpak',
       ['run', 'it.mijorus.gearlever', '--integrate', dest, '--yes'],

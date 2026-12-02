@@ -197,13 +197,17 @@ Lunar Client version, with a `.sha256` and a `.manifest.json`).
 lunarshield install-desktop
 ```
 
-This downloads the latest patched release to
-`~/.local/share/lunarshield/app/`, extracts its icon, and writes
-`~/.local/share/applications/lunarshield.desktop`. Search your launcher for
-**Lunar Client (LunarShield)**.
+If **Gearlever** is installed, this integrates the latest patched AppImage
+through it (`gearlever --integrate`), which is how the entry appears in
+Gearlever's own list. Otherwise it writes a plain desktop entry itself
+(`--manual` forces that).
 
-Re-run with `--force` after a new release to refresh it (or point
-`--appimage` at a patched AppImage you built yourself).
+The AppImage is branded as **Lunar Client (LunarShield)** and its embedded
+desktop entry is rewritten during patching, so the menu/Gearlever name is
+correct. The launcher is also patched to stop writing its own duplicate
+"Lunar Client" entry.
+
+Re-run with `--force` after a new release to replace the old Gearlever copy.
 
 ## Automated releases (e3)
 
