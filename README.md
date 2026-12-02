@@ -79,6 +79,7 @@ lunarshield inspect [--appimage PATH]      Static audit + patch readiness
 lunarshield patch   [--appimage PATH] [--force]
 lunarshield run     [--appimage PATH] [--force] [-- ARGS...]
 lunarshield verify  [--appimage PATH] [--dir PATH]
+lunarshield perf    [off|balanced|max]      In-game FPS profile (see docs/FPS.md)
 lunarshield rules                          List every patch rule
 lunarshield doctor                         Environment / discovery check
 ```
@@ -100,6 +101,22 @@ directory; old ones can be deleted safely.
 The patcher **fails closed**: if a required anchor is missing, it refuses to
 patch rather than producing a launcher that only *looks* clean. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for adding a new version.
+
+---
+
+## Performance profile
+
+`lunarshield perf balanced|max` tunes the parts of Lunar that actually cost
+FPS: render distance, simulation distance, graphics preset, entity shadows,
+mipmaps, vsync, clouds, particles, Lunar's cosmetic rendering modes (all
+default to *everyone*), the `lazyChunkLoading` / entity limits from the
+Performance tab, and the JVM collector (`ZGC` + `-XX:+AlwaysPreTouch` → `G1`).
+
+`lunarshield perf off` restores the values that were there before. The GUI has
+the same three choices under **Performance**, and the profile is re-applied on
+every patch/launch because Lunar rewrites `options.txt` on exit.
+
+See [docs/FPS.md](docs/FPS.md) for the measured defaults and the exact keys.
 
 ---
 

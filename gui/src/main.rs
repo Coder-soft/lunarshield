@@ -44,6 +44,8 @@ struct Settings {
     network_block: bool,
     disable_launcher_desktop_entry: bool,
     lock_privacy: bool,
+    #[serde(default = "default_perf_profile")]
+    perf_profile: String,
     hide_sidebar_items: Vec<String>,
     hide_topbar_search: bool,
     hide_topbar_coins: bool,
@@ -64,6 +66,7 @@ impl Default for Settings {
             network_block: true,
             disable_launcher_desktop_entry: true,
             lock_privacy: true,
+            perf_profile: default_perf_profile(),
             hide_sidebar_items: Vec::new(),
             hide_topbar_search: false,
             hide_topbar_coins: false,
@@ -71,6 +74,10 @@ impl Default for Settings {
             hide_launchpad_news: false,
         }
     }
+}
+
+fn default_perf_profile() -> String {
+    "balanced".to_string()
 }
 
 fn settings_path() -> PathBuf {
@@ -229,15 +236,17 @@ enum Section {
     Privacy,
     Ads,
     Interface,
+    Performance,
     Advanced,
 }
 
 impl Section {
-    const ALL: [Section; 5] = [
+    const ALL: [Section; 6] = [
         Section::General,
         Section::Privacy,
         Section::Ads,
         Section::Interface,
+        Section::Performance,
         Section::Advanced,
     ];
 
@@ -247,6 +256,7 @@ impl Section {
             Section::Privacy => "Privacy",
             Section::Ads => "Ads",
             Section::Interface => "Interface",
+            Section::Performance => "Performance",
             Section::Advanced => "Advanced",
         }
     }
@@ -257,6 +267,7 @@ impl Section {
             Section::Privacy => "Telemetry, analytics and privacy locking",
             Section::Ads => "Ad surfaces served by Lunar/Overwolf/Playwire",
             Section::Interface => "What the launcher shows you",
+            Section::Performance => "In-game FPS profile (options.txt + Lunar settings)",
             Section::Advanced => "Electron security and network hardening",
         }
     }
@@ -550,6 +561,42 @@ impl ShieldApp {
             )
     }
 
+    fn profile_row(
+        &self,
+        cx: &mut Context<Self>,
+        label: &'static str,
+        _desc: &'static str,
+        value: &'static str,
+    ) -> impl IntoElement {
+        let on = self.settings.perf_profile == value;
+        div()
+            .flex()
+            .justify_between()
+            .items_center()
+            .px_4()
+            .py_3()
+            .mb_2()
+            .rounded_lg()
+            .bg(rgb(CARD))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .child(div().text_sm().text_color(rgb(TEXT)).child(label))
+            .child(
+                div()
+                    .cursor_pointer()
+                    .id(label)
+                    .on_click(cx.listener(
+                        move |this: &mut ShieldApp, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<ShieldApp>| {
+                            this.settings.perf_profile = value.to_string();
+                            this.persist();
+                            this.message = "Settings saved — press Apply".into();
+                            cx.notify();
+                        },
+                    ))
+                    .child(self.switch(on)),
+            )
+    }
+
     fn member_row(&self, cx: &mut Context<Self>, item: &'static str) -> impl IntoElement {
         let on = self.settings.hide_sidebar_items.iter().any(|x| x == item);
         div()
@@ -739,6 +786,41 @@ impl ShieldApp {
                             "Remove the Latest News grid from the Launchpad page",
                             self.settings.hide_launchpad_news,
                             |s| &mut s.settings.hide_launchpad_news,
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+            Section::Performance => {
+                if self.matches("Performance profile") {
+                    rows.push(
+                        self.profile_row(
+                            cx,
+                            "Off — keep Lunar defaults",
+                            "Remove every LunarShield performance change",
+                            "off",
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Balanced profile") {
+                    rows.push(
+                        self.profile_row(
+                            cx,
+                            "Balanced — big FPS win",
+                            "Render distance 10, fast graphics, no entity shadows, G1 GC",
+                            "balanced",
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Max FPS profile") {
+                    rows.push(
+                        self.profile_row(
+                            cx,
+                            "Max FPS — lowest settings",
+                            "Render distance 6, no clouds/mipmaps, cosmetics self-only",
+                            "max",
                         )
                         .into_any_element(),
                     );

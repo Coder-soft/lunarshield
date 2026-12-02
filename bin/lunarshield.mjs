@@ -10,12 +10,14 @@ import { verifyPatches } from '../src/verify.mjs';
 import { installDesktop, DEFAULT_REPO } from '../src/desktop.mjs';
 import {
   DEFAULT_SETTINGS,
+  PERF_PROFILES,
   SETTING_LABELS,
   loadSettings,
   saveSettings,
   settingsPath,
   normalize,
 } from '../src/settings.mjs';
+import { applyPerformanceProfile, PERF_LABELS, gameDir, lunarProfileDirs } from '../src/perf.mjs';
 import {
   dataHome,
   cacheHome,
@@ -49,6 +51,9 @@ Usage:
                                                 Detected version + patch state + settings
   lunarshield settings [get|set KEY=BOOL ...|reset]
                                                 Read/write the saved patch settings
+  lunarshield perf    [off|balanced|max] [--dry-run]
+                                                Apply (or undo) the FPS profile to options.txt,
+                                                Lunar performance/cosmetic settings and the JVM GC
   lunarshield autopatch [--force] [--desktop] [--appimage PATH]
                                                 Patch every detected AppImage with saved settings
   lunarshield rules                             List every patch rule
@@ -95,6 +100,7 @@ function parseArgs(argv) {
     else if (a === '--repo') opts.repo = argv[++i];
     else if (a === '--force') opts.force = true;
     else if (a === '--json') opts.json = true;
+    else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--desktop') opts.desktop = true;
     else if (a === '--manual') opts.manual = true;
     else if (a === '--no-harden') opts.noHarden = true;
@@ -170,6 +176,12 @@ async function cmdPatch(opts) {
   log(`  asar    : ${p.asarSha}`);
   log(`  checks  : ${v.checks.filter((c) => c.ok).length}/${v.checks.length} passed`);
   log(`  settings: ${describeSettings(settings)}`);
+  if (p.perf) {
+    log(
+      `  perf    : ${p.perf.profile}${p.perf.changes.length ? ` (${p.perf.changes.length} value(s) updated)` : ' (already applied)'}`,
+    );
+    for (const e of p.perf.errors ?? []) warn(`    ${e}`);
+  }
   log('');
   log(`Launch it with:  lunarshield run --appimage "${p.appImage}"`);
   log('');
@@ -177,8 +189,9 @@ async function cmdPatch(opts) {
 
 function describeSettings(s) {
   const on = Object.entries(SETTING_LABELS)
-    .filter(([k]) => s[k])
+    .filter(([k]) => k !== 'perfProfile' && s[k])
     .map(([, label]) => label);
+  if (s.perfProfile && s.perfProfile !== 'off') on.push(`performance:${s.perfProfile}`);
   return on.length ? on.join(', ') : 'none';
 }
 
@@ -314,7 +327,11 @@ async function cmdStatus(opts) {
   log('------------------');
   log(`settings : ${settingsPath()}`);
   for (const [k, label] of Object.entries(SETTING_LABELS)) {
-    log(`  ${settings[k] ? '[on ]' : '[off]'} ${label}`);
+    if (k === 'perfProfile') {
+      log(`  [${String(settings.perfProfile).padEnd(8)}] ${label}`);
+    } else {
+      log(`  ${settings[k] ? '[on ]' : '[off]'} ${label}`);
+    }
   }
   log('');
   if (error) log(`launcher : ${error}`);
@@ -344,6 +361,11 @@ async function cmdSettings(opts) {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
+      } else if (key === 'perfProfile') {
+        if (!PERF_PROFILES.includes(raw)) {
+          throw new Error(`perfProfile must be one of: ${PERF_PROFILES.join(', ')}`);
+        }
+        patch[key] = raw;
       } else {
         patch[key] = parseBool(raw);
       }
@@ -358,6 +380,29 @@ async function cmdSettings(opts) {
     return;
   }
   log(JSON.stringify(loadSettings(), null, 2));
+}
+
+async function cmdPerf(opts) {
+  const requested = opts._[1] ?? loadSettings().perfProfile;
+  if (!PERF_PROFILES.includes(requested)) {
+    throw new Error(`unknown profile "${requested}" (expected ${PERF_PROFILES.join(', ')})`);
+  }
+  if (opts.dryRun) {
+    log(`Would apply performance profile "${requested}" (${PERF_LABELS[requested] ?? ''})`);
+    log(`  game dir : ${gameDir()}`);
+    log(`  profiles : ${lunarProfileDirs().length || 0}`);
+    return;
+  }
+  const saved = saveSettings({ perfProfile: requested });
+  const report = applyPerformanceProfile(saved.perfProfile);
+  log('');
+  log(`Performance profile: ${report.profile}`);
+  if (report.changes.length === 0) log('  already applied — nothing to change');
+  for (const c of report.changes) {
+    log(`  ${path.basename(c.file)}  ${c.key}: ${c.from ?? '(unset)'} -> ${c.to ?? '(unset)'}`);
+  }
+  for (const e of report.errors) warn(`  ${e}`);
+  log('');
 }
 
 function writeAutoLauncher() {
@@ -506,6 +551,9 @@ async function main() {
       break;
     case 'settings':
       await cmdSettings(opts);
+      break;
+    case 'perf':
+      await cmdPerf(opts);
       break;
     case 'autopatch':
       await cmdAutopatch(opts);

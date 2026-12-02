@@ -28,12 +28,15 @@ export const DEFAULT_SETTINGS = {
   networkBlock: true,
   disableLauncherDesktopEntry: true,
   lockPrivacy: true,
+  perfProfile: 'balanced',
   hideSidebarItems: [],
   hideTopbarSearch: false,
   hideTopbarCoins: false,
   hideTopbarInstances: false,
   hideLaunchpadNews: false,
 };
+
+export const PERF_PROFILES = ['off', 'balanced', 'max'];
 
 export const SETTING_LABELS = {
   blockLauncherAds: 'Block launcher ads',
@@ -46,6 +49,7 @@ export const SETTING_LABELS = {
   networkBlock: 'Network deny-list',
   disableLauncherDesktopEntry: "Don't add the launcher's own menu entry",
   lockPrivacy: 'Lock privacy settings',
+  perfProfile: 'Performance profile',
   hideSidebarItems: 'Hide sidebar items',
   hideTopbarSearch: 'Hide top bar search',
   hideTopbarCoins: 'Hide top bar coins',
@@ -70,6 +74,8 @@ export function normalize(input) {
         if (Array.isArray(input[key])) {
           out.hideSidebarItems = [...new Set(input[key].filter((x) => SIDEBAR_ITEMS.includes(x)))];
         }
+      } else if (key === 'perfProfile') {
+        if (PERF_PROFILES.includes(input[key])) out.perfProfile = input[key];
       } else if (typeof input[key] === 'boolean') {
         out[key] = input[key];
       }

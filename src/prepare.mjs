@@ -17,6 +17,7 @@ import { applyPatches } from './patch.mjs';
 import { verifyPatches } from './verify.mjs';
 import { loadSettings, normalize } from './settings.mjs';
 import { lockPrivacySettings } from './privacy.mjs';
+import { applyPerformanceProfile } from './perf.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const JAR_RUNTIME_FILES = ['patch.cjs', 'install.cjs'];
@@ -189,7 +190,16 @@ async function prepareAppDir(target, options, settings) {
 export async function prepare(options = {}) {
   const settings = normalize(options.settings ?? loadSettings());
   const target = resolveTarget(options);
-  return target.kind === 'appimage'
-    ? prepareAppImage(target, options, settings)
-    : prepareAppDir(target, options, settings);
+  const result =
+    target.kind === 'appimage'
+      ? await prepareAppImage(target, options, settings)
+      : await prepareAppDir(target, options, settings);
+  // Video/cosmetic/JVM tuning is file-based, so it runs on every prepare
+  // (idempotent) and covers launcher updates too.
+  try {
+    result.perf = applyPerformanceProfile(settings.perfProfile);
+  } catch (e) {
+    result.perf = { profile: settings.perfProfile, applied: false, changes: [], errors: [e.message] };
+  }
+  return result;
 }
