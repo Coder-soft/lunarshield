@@ -36,6 +36,8 @@ $ lunarshield run
 | Overwolf ad-consent (CMP) frame | shown | blocked at the network layer |
 | Playwire "watch an ad for cosmetics" prompt | shown | no creatives reach the UI; `showAds=false` |
 | In-game promotion flag (`LoginResponse.showAds` / `cornerExempt`) | server-driven | pinned to `false` / `true` |
+| **Privacy settings** (last seen, country flag, radio, socials, screenshot upload, gifts, wrapped, cosmetic ownership, friend requests) | friends/everyone | forced to the most private value and write-locked |
+| **Launcher chrome** | always visible | optional sidebar/top-bar hiding + "disabled by LunarShield" banner |
 
 A Chromium-level deny-list is also installed for the recovered ad/analytics
 hosts, so a future build that reintroduces a call site still cannot send data.
@@ -148,6 +150,27 @@ Two menu entries can coexist:
   every launch.
 
 See [gui/README.md](gui/README.md).
+
+## Windows and macOS
+
+The same patcher works on the installed launcher, not just the Linux AppImage:
+
+```bash
+# Windows (installed launcher)
+lunarshield patch --target "%LOCALAPPDATA%\Programs\lunarclient"
+
+# macOS
+lunarshield patch --target "/Applications/Lunar Client.app"
+```
+
+It extracts `resources/app.asar` to `resources/app`, renames the original to
+`app.asar.lunarshield-orig`, then writes the same shim. On macOS it re-signs
+the bundle ad-hoc (`codesign --force --deep --sign -`) and clears the
+quarantine flag. `lunarshield run --target …` launches it
+(`open -a` on macOS).
+
+`install-desktop`/Gearlever integration is Linux-only; on Windows/macOS the
+launcher already has its own shortcut.
 
 ## How the lock works
 

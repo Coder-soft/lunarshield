@@ -21,6 +21,12 @@ struct Settings {
     no_devtools: bool,
     network_block: bool,
     disable_launcher_desktop_entry: bool,
+    lock_privacy: bool,
+    hide_sidebar_buttons: bool,
+    hide_topbar_search: bool,
+    hide_topbar_coins: bool,
+    hide_topbar_instances: bool,
+    show_banner: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +41,12 @@ impl Default for Settings {
             no_devtools: false,
             network_block: true,
             disable_launcher_desktop_entry: true,
+            lock_privacy: true,
+            hide_sidebar_buttons: false,
+            hide_topbar_search: false,
+            hide_topbar_coins: false,
+            hide_topbar_instances: false,
+            show_banner: true,
         }
     }
 }
@@ -440,7 +452,13 @@ impl Render for ShieldApp {
                     .child(self.toggle_row(cx, "Renderer sandbox", "app.enableSandbox()", self.settings.sandbox, |s| &mut s.settings.sandbox))
                     .child(self.toggle_row(cx, "Disable devtools", "Close devtools windows in the patched app", self.settings.no_devtools, |s| &mut s.settings.no_devtools))
                     .child(self.toggle_row(cx, "Network deny-list", "Cancel analytics/Sentry/Overwolf/Playwire requests", self.settings.network_block, |s| &mut s.settings.network_block))
-                    .child(self.toggle_row(cx, "Hide launcher menu entry", "Stop Lunar writing its own duplicate menu entry", self.settings.disable_launcher_desktop_entry, |s| &mut s.settings.disable_launcher_desktop_entry)),
+                    .child(self.toggle_row(cx, "Hide launcher menu entry", "Stop Lunar writing its own duplicate menu entry", self.settings.disable_launcher_desktop_entry, |s| &mut s.settings.disable_launcher_desktop_entry))
+                    .child(self.toggle_row(cx, "Lock privacy settings", "Force no-one visibility, friend requests off, and mark the settings as disabled", self.settings.lock_privacy, |s| &mut s.settings.lock_privacy))
+                    .child(self.toggle_row(cx, "Hide sidebar buttons", "Hide Launchpad, Servers, Versions, Explore, Store, News", self.settings.hide_sidebar_buttons, |s| &mut s.settings.hide_sidebar_buttons))
+                    .child(self.toggle_row(cx, "Hide top bar search", "Hide the launcher search box", self.settings.hide_topbar_search, |s| &mut s.settings.hide_topbar_search))
+                    .child(self.toggle_row(cx, "Hide top bar coins", "Hide the coin balance in the top bar", self.settings.hide_topbar_coins, |s| &mut s.settings.hide_topbar_coins))
+                    .child(self.toggle_row(cx, "Hide running-instance pill", "Hide the running-instances indicator", self.settings.hide_topbar_instances, |s| &mut s.settings.hide_topbar_instances))
+                    .child(self.toggle_row(cx, "Show LunarShield banner", "Display 'ads, telemetry and privacy disabled by LunarShield' on top", self.settings.show_banner, |s| &mut s.settings.show_banner)),
             )
             .child(
                 div()

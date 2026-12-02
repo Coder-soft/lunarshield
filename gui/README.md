@@ -50,7 +50,8 @@ changed to `libc::ENODATA`, wired in via `[patch.crates-io]` in `Cargo.toml`.
 - Shows every patch toggle:
   launcher ads, launcher analytics, launcher Sentry, in-game `lunar.jar`
   telemetry, Electron hardening, renderer sandbox, devtools, network deny-list,
-  and the launcher's duplicate menu entry.
+  the launcher's duplicate menu entry, privacy locking, sidebar hiding, top-bar
+  search/coins/instance hiding, and the LunarShield banner.
 - **Apply patches** saves the settings and re-patches the detected AppImage.
 - **Refresh** re-reads `lunarshield status --json`.
 - **Launch** runs the patched client.

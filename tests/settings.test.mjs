@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DEFAULT_SETTINGS, normalize, ruleEnabled } from '../src/settings.mjs';
 import { buildShim, JAR_MARKER, HARDEN_MARKER } from '../src/inject.mjs';
+import { lockPrivacySettings } from '../src/privacy.mjs';
+import { resolveTarget, resourcesForTarget } from '../src/util.mjs';
 
 test('normalize keeps booleans and ignores junk', () => {
   const s = normalize({ blockLauncherAds: false, sandbox: true, nope: 1, hardening: 'yes' });
@@ -37,4 +42,61 @@ test('shim omits disabled features', () => {
   assert.ok(!off.includes(HARDEN_MARKER));
   assert.ok(!off.includes('webRequest.onBeforeRequest'));
   assert.ok(off.includes('setPermissionRequestHandler'));
+});
+
+test('shim injects the banner and privacy lock when enabled', () => {
+  const on = buildShim([], {
+    ui: { showBanner: true, lockPrivacy: true, hideSidebar: true },
+  });
+  assert.ok(on.includes('lunarshield-banner'));
+  assert.ok(on.includes('Disabled by LunarShield'));
+  assert.ok(on.includes('Launchpad'));
+
+  const off = buildShim([], {
+    ui: { showBanner: false, lockPrivacy: false, hideSidebar: false },
+  });
+  assert.ok(!off.includes('lunarshield-banner'));
+  assert.ok(!off.includes('Disabled by LunarShield'));
+});
+
+test('privacy lock rewrites the launcher settings file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-priv-'));
+  fs.mkdirSync(path.join(dir, 'settings'), { recursive: true });
+  const file = path.join(dir, 'settings', 'launcher.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ settings: { lastSeenVisibility: 1, radio: { playingVisibility: 1 } } }),
+  );
+  const old = process.env.LUNAR_CLIENT_DIRECTORY;
+  process.env.LUNAR_CLIENT_DIRECTORY = dir;
+  try {
+    const r = lockPrivacySettings();
+    assert.equal(r.updated, true);
+    const s = JSON.parse(fs.readFileSync(file, 'utf8')).settings;
+    assert.equal(s.lastSeenVisibility, 2);
+    assert.equal(s.countryFlagVisibility, 3);
+    assert.equal(s.allowFriendRequests, false);
+    assert.equal(s.defaultScreenshotUploadPrivacy, 3);
+    assert.equal(s.incomingGiftPrivacy, 3);
+    assert.equal(s.wrappedLeaderboardVisibility, 2);
+    assert.equal(s.cosmeticOwnershipVisibility, 2);
+    assert.equal(s.radio.playingVisibility, 2);
+  } finally {
+    if (old === undefined) delete process.env.LUNAR_CLIENT_DIRECTORY;
+    else process.env.LUNAR_CLIENT_DIRECTORY = old;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('resolveTarget treats an app directory as an installed target', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-target-'));
+  fs.mkdirSync(path.join(dir, 'resources'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'resources', 'app.asar'), 'x');
+  try {
+    const t = resolveTarget({ target: dir });
+    assert.equal(t.kind, 'app');
+    assert.equal(resourcesForTarget(t), path.join(dir, 'resources'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

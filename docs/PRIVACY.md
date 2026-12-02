@@ -38,6 +38,13 @@ sends or stores by default on Linux, recovered from the 3.8.2-ow bundle.
   rewritten to `127.0.0.1:9` right before the JVM starts (survives re-download).
 - `allowAnalyticsCollection` / `adsOptimization` defaults → `false`, writes
   coerced to `false`.
+- **Privacy**: `lastSeenVisibility=2`, `countryFlagVisibility=3`,
+  `allowFriendRequests=false`, `defaultScreenshotUploadPrivacy=3`,
+  `incomingGiftPrivacy=3`, `wrappedLeaderboardVisibility=2`,
+  `cosmeticOwnershipVisibility=2`, `radio.playingVisibility=2` — written to
+  `~/.lunarclient/settings/launcher.json` and coerced on every write.
+- **Launcher chrome**: optional banner ("ads, telemetry and privacy settings are
+  disabled"), sidebar-button hiding, and top-bar search/coins/instance hiding.
 - Layout metadata `ads` / `videoPromotion` dropped before redux.
 - `renderOverwolfPerformanceAd` → `false`.
 - Overwolf `crn` package + CMP config removed.

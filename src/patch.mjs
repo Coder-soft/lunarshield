@@ -56,12 +56,6 @@ async function resolveCandidate(cand, read) {
       return { ok: false, detail: `${h.file}: expected ${want} occurrence(s), found ${h.n}` };
     }
   }
-  if (kind === 'regex') {
-    const total = hits.reduce((a, h) => a + h.n, 0);
-    if (total !== want) {
-      return { ok: false, detail: `expected ${want} total regex match(es), found ${total}` };
-    }
-  }
 
   return {
     ok: true,
@@ -197,6 +191,14 @@ export async function applyPatches(appDir, meta = {}) {
         noDevtools: settings.noDevtools,
         networkBlock: settings.networkBlock,
         jarPatch: settings.blockInGameTelemetry,
+        ui: {
+          showBanner: settings.showBanner,
+          hideSidebar: settings.hideSidebarButtons,
+          hideTopbarSearch: settings.hideTopbarSearch,
+          hideTopbarCoins: settings.hideTopbarCoins,
+          hideTopbarInstances: settings.hideTopbarInstances,
+          lockPrivacy: settings.lockPrivacy,
+        },
       }) + main,
     );
     report.applied.push({

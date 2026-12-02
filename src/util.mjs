@@ -131,6 +131,83 @@ export function readDesktopVersion(appDir) {
   }
 }
 
+/** Installed app directories: Windows installer and macOS .app bundles. */
+export function findTargets() {
+  const out = [];
+  const push = (kind, p) => {
+    try {
+      const st = fs.statSync(p);
+      out.push({ kind, path: p, version: versionFromName(p), mtime: st.mtimeMs });
+    } catch {
+      /* ignore */
+    }
+  };
+
+  if (process.platform === 'linux') {
+    for (const a of findAppImages()) out.push({ kind: 'appimage', path: a.path, version: a.version, mtime: a.mtime });
+  } else if (process.platform === 'darwin') {
+    const home = os.homedir();
+    for (const p of [
+      '/Applications/Lunar Client.app',
+      path.join(home, 'Applications', 'Lunar Client.app'),
+    ]) {
+      push('app', p);
+    }
+  } else if (process.platform === 'win32') {
+    const bases = [
+      process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'lunarclient'),
+      process.env.PROGRAMFILES && path.join(process.env.PROGRAMFILES, 'Lunar Client'),
+      process.env['PROGRAMFILES(X86)'] && path.join(process.env['PROGRAMFILES(X86)'], 'Lunar Client'),
+    ];
+    for (const b of bases) {
+      if (b && fs.existsSync(path.join(b, 'resources', 'app.asar'))) push('app', b);
+    }
+  }
+  return out.sort((a, b) => b.mtime - a.mtime);
+}
+
+export function resourcesForTarget(target) {
+  if (target.kind === 'app' && process.platform === 'darwin') {
+    return path.join(target.path, 'Contents', 'Resources');
+  }
+  return path.join(target.path, 'resources');
+}
+
+export function launchForTarget(target) {
+  if (target.kind === 'app' && process.platform === 'darwin') {
+    return { cmd: 'open', args: [target.path] };
+  }
+  if (target.kind === 'app' && process.platform === 'win32') {
+    const exe = path.join(target.path, 'lunarclient.exe');
+    return { cmd: fs.existsSync(exe) ? exe : path.join(target.path, 'Lunar Client.exe'), args: [] };
+  }
+  const appRun = path.join(target.path, 'AppRun');
+  if (fs.existsSync(appRun)) return { cmd: appRun, args: [] };
+  return { cmd: path.join(target.path, 'lunarclient'), args: [] };
+}
+
+export function resolveTarget({ appimage, target } = {}) {
+  if (appimage) {
+    const p = path.resolve(appimage);
+    if (!fs.existsSync(p)) throw new Error(`target not found: ${p}`);
+    const kind = p.toLowerCase().endsWith('.appimage') ? 'appimage' : 'app';
+    return { kind, path: p, version: versionFromName(p) };
+  }
+  if (target) {
+    const p = path.resolve(target);
+    if (!fs.existsSync(p)) throw new Error(`target not found: ${p}`);
+    const kind = fs.statSync(p).isDirectory() ? 'app' : 'appimage';
+    return { kind, path: p, version: versionFromName(p) };
+  }
+  const all = findTargets();
+  if (all.length === 0) {
+    throw new Error(
+      'No Lunar Client install found. Pass --appimage /path/to/AppImage or --target /path/to/install.',
+    );
+  }
+  return all[0];
+}
+
 export function which(cmd) {
   const res = spawnSync('sh', ['-lc', `command -v ${cmd}`], { encoding: 'utf8' });
   return res.status === 0 ? res.stdout.trim() : null;

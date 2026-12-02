@@ -16,6 +16,12 @@ export const DEFAULT_SETTINGS = {
   noDevtools: false,
   networkBlock: true,
   disableLauncherDesktopEntry: true,
+  lockPrivacy: true,
+  hideSidebarButtons: false,
+  hideTopbarSearch: false,
+  hideTopbarCoins: false,
+  hideTopbarInstances: false,
+  showBanner: true,
 };
 
 export const SETTING_LABELS = {
@@ -28,6 +34,12 @@ export const SETTING_LABELS = {
   noDevtools: 'Disable devtools',
   networkBlock: 'Network deny-list',
   disableLauncherDesktopEntry: "Don't add the launcher's own menu entry",
+  lockPrivacy: 'Lock privacy settings',
+  hideSidebarButtons: 'Hide sidebar buttons',
+  hideTopbarSearch: 'Hide top bar search',
+  hideTopbarCoins: 'Hide top bar coins',
+  hideTopbarInstances: 'Hide running-instance pill',
+  showBanner: 'Show LunarShield banner',
 };
 
 export function configDir() {
@@ -71,6 +83,7 @@ export function ruleEnabled(rule, settings) {
   if (rule.id === 'launcher.disable-desktop-entry') return s.disableLauncherDesktopEntry;
   if (rule.id === 'ads.overwolf-package-json') return s.blockLauncherAds;
   if (rule.group === 'ads') return s.blockLauncherAds;
+  if (rule.group === 'privacy') return s.lockPrivacy;
   if (rule.group === 'telemetry') {
     return rule.id.includes('sentry') ? s.blockLauncherSentry : s.blockLauncherAnalytics;
   }

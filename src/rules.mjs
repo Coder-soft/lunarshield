@@ -170,6 +170,49 @@ export const RULES = [
   },
 
   // ---------------------------------------------------------------------------
+  // 3b. Privacy: force the most private values and lock writes.
+  // ---------------------------------------------------------------------------
+  {
+    id: 'privacy.defaults.social',
+    group: 'privacy',
+    required: false,
+    title: 'Default social/visibility settings to no-one',
+    files: [MAIN, RENDER],
+    match: 'any',
+    kind: 'regex',
+    find:
+      '("show-hidden-settings":)!1(,"country-flag-visibility":[^,}]+,"allow-friend-requests":[^,}]+,"last-seen-visibility":[^,}]+,"radio-playing-visibility":[^,}]+,"socials-visibility":[^,}]+)',
+    replace:
+      '$1!1,"country-flag-visibility":3,"allow-friend-requests":!1,"last-seen-visibility":2,"radio-playing-visibility":2,"socials-visibility":2',
+    verifyText:
+      '"show-hidden-settings":!1,"country-flag-visibility":3,"allow-friend-requests":!1,"last-seen-visibility":2,"radio-playing-visibility":2,"socials-visibility":2',
+  },
+  {
+    id: 'privacy.defaults.content',
+    group: 'privacy',
+    required: false,
+    title: 'Default screenshot/gift/cosmetic privacy to private',
+    files: [MAIN, RENDER],
+    match: 'any',
+    kind: 'regex',
+    find:
+      '(?<a>"log-retention":)(?!new )(?<lr>[^,}]+)(?<b>,"default-screenshot-upload-privacy":)[^,}]+(?<c>,"incoming-gift-privacy":)[^,}]+(?<d>,"wrapped-leaderboard-visibility":)[^,}]+(?<e>,"cosmetic-ownership-visibility":)[^,}]+',
+    replace: '$<a>$<lr>$<b>3$<c>3$<d>2$<e>2',
+    verifyText:
+      '"default-screenshot-upload-privacy":3,"incoming-gift-privacy":3,"wrapped-leaderboard-visibility":2,"cosmetic-ownership-visibility":2',
+  },
+  {
+    id: 'privacy.coerce-writes',
+    group: 'privacy',
+    required: false,
+    title: 'Coerce privacy setting writes to the private values',
+    files: [MAIN],
+    find: 'async writeSetting({id:e,input:t,initiator:n,options:r}){',
+    replace:
+      'async writeSetting({id:e,input:t,initiator:n,options:r}){if(e===\'last-seen-visibility\'||e===\'radio-playing-visibility\'||e===\'socials-visibility\'||e===\'wrapped-leaderboard-visibility\'||e===\'cosmetic-ownership-visibility\')t=2;if(e===\'country-flag-visibility\'||e===\'incoming-gift-privacy\'||e===\'default-screenshot-upload-privacy\')t=3;if(e===\'allow-friend-requests\')t=!1;',
+  },
+
+  // ---------------------------------------------------------------------------
   // 4. Ads: strip every ad surface from the metadata + promotion pipeline.
   //    GET /launcher/metadata/layout returns { ads, videoPromotion, ... }.
   // ---------------------------------------------------------------------------

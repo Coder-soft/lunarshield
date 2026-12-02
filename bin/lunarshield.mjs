@@ -21,6 +21,10 @@ import {
   cacheHome,
   resolveAppImage,
   findAppImages,
+  findTargets,
+  resolveTarget,
+  resourcesForTarget,
+  launchForTarget,
   versionFromName,
   readDesktopVersion,
   sha256File,
@@ -55,6 +59,7 @@ Usage:
 
 Options:
   --appimage PATH   Explicit Lunar Client-*.AppImage (otherwise auto-detected)
+  --target PATH     Explicit installed app dir / .app bundle (Windows/macOS/Linux)
   --force           Re-extract and re-patch (after a launcher update)
   --dir PATH        (verify) check this extracted app/ directory directly
   --json            (status) machine-readable output
@@ -85,6 +90,7 @@ function parseArgs(argv) {
       break;
     }
     if (a === '--appimage') opts.appimage = argv[++i];
+    else if (a === '--target') opts.target = argv[++i];
     else if (a === '--dir') opts.dir = argv[++i];
     else if (a === '--repo') opts.repo = argv[++i];
     else if (a === '--force') opts.force = true;
@@ -207,18 +213,27 @@ async function cmdVerify(opts) {
 async function cmdRun(opts) {
   const settings = settingsFromArgs(opts);
   const p = await prepare({ ...opts, settings });
-  const appRun = path.join(p.root, 'AppRun');
-  if (!fs.existsSync(appRun)) throw new Error(`AppRun missing in ${p.root}`);
+  const launch =
+    p.kind === 'appimage'
+      ? { cmd: path.join(p.root, 'AppRun'), args: [] }
+      : launchForTarget({ kind: p.kind, path: p.root });
+  if (launch.cmd !== 'open' && !fs.existsSync(launch.cmd)) {
+    throw new Error(`launcher executable missing: ${launch.cmd}`);
+  }
+  const spawnArgs =
+    process.platform === 'darwin' && p.kind === 'app'
+      ? ['-a', p.root, ...(opts.passthrough.length ? ['--args', ...opts.passthrough] : [])]
+      : [...launch.args, ...opts.passthrough];
   log(`Starting Lunar Client ${p.version} (patched)`);
   log(`  ${p.root}`);
   log('');
-  const child = spawn(appRun, opts.passthrough, {
+  const child = spawn(launch.cmd, spawnArgs, {
     cwd: p.root,
     stdio: 'inherit',
     env: {
       ...process.env,
-      APPDIR: p.root,
-      APPIMAGE: appRun,
+      APPDIR: p.kind === 'appimage' ? p.root : process.env.APPDIR,
+      APPIMAGE: p.kind === 'appimage' ? launch.cmd : process.env.APPIMAGE,
       LUNARSHIELD: '1',
     },
   });
@@ -232,13 +247,21 @@ async function cmdRun(opts) {
   process.exitCode = code;
 }
 
-async function collectStatus(appimage) {
-  const ai = resolveAppImage(appimage);
-  const key = sha256File(ai.path).slice(0, 16);
-  const root = path.join(dataHome(), 'versions', key, 'squashfs-root');
-  const appDir = path.join(root, 'resources', 'app');
+async function collectStatus(opts) {
+  const target = resolveTarget({ appimage: opts.appimage, target: opts.target });
+  let root;
+  let appDir;
+  if (target.kind === 'appimage') {
+    const key = sha256File(target.path).slice(0, 16);
+    root = path.join(dataHome(), 'versions', key, 'squashfs-root');
+    appDir = path.join(root, 'resources', 'app');
+  } else {
+    root = target.path;
+    appDir = path.join(resourcesForTarget(target), 'app');
+  }
   const patched = fs.existsSync(path.join(appDir, '.lunarshield.json'));
   let verify = null;
+  let version = target.version ?? null;
   if (patched) {
     try {
       const v = await verifyPatches(appDir);
@@ -246,11 +269,18 @@ async function collectStatus(appimage) {
     } catch (e) {
       verify = { ok: false, total: 0, failed: [e.message] };
     }
+    try {
+      version = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')).version ?? version;
+    } catch {
+      /* keep target version */
+    }
   }
+  if (target.kind === 'appimage') version = version ?? readDesktopVersion(root);
   return {
-    path: ai.path,
-    version: readDesktopVersion(root) ?? versionFromName(ai.path),
-    key,
+    kind: target.kind,
+    path: target.path,
+    version,
+    key: target.kind === 'appimage' ? sha256File(target.path).slice(0, 16) : null,
     root,
     patched,
     verify,
@@ -262,7 +292,7 @@ async function cmdStatus(opts) {
   let selected = null;
   let error = null;
   try {
-    selected = await collectStatus(opts.appimage);
+    selected = await collectStatus(opts);
   } catch (e) {
     error = e.message;
   }
@@ -271,7 +301,7 @@ async function cmdStatus(opts) {
     repo: REPO_DIR,
     settingsPath: settingsPath(),
     settings,
-    appImages: findAppImages().map((a) => ({ path: a.path, version: a.version, size: a.size })),
+    appImages: findTargets().map((t) => ({ kind: t.kind, path: t.path, version: t.version })),
     selected,
     error,
   };
@@ -346,14 +376,14 @@ StartupWMClass=lunarclient
 
 async function cmdAutopatch(opts) {
   const settings = settingsFromArgs(opts);
-  const list = findAppImages();
-  if (list.length === 0) throw new Error('no Lunar Client AppImage found');
+  const list = findTargets();
+  if (list.length === 0) throw new Error('no Lunar Client install found');
   log('');
-  log('Auto-patching detected AppImages with saved settings:');
-  for (const ai of list) {
-    const p = await prepare({ appimage: ai.path, settings, force: opts.force });
+  log('Auto-patching detected installs with saved settings:');
+  for (const t of list) {
+    const p = await prepare({ target: t.path, settings, force: opts.force });
     const v = await verifyPatches(p.appDir);
-    log(`  ${p.version ?? versionFromName(ai.path) ?? '?'}: ${v.ok ? 'patched' : 'FAILED'} (${ai.path})`);
+    log(`  ${p.version ?? t.version ?? '?'}: ${v.ok ? 'patched' : 'FAILED'} (${t.path})`);
   }
   if (opts.desktop) {
     const entry = writeAutoLauncher();
@@ -413,14 +443,14 @@ async function cmdDoctor() {
   log(`data dir       : ${dataHome()}`);
   log(`cache dir      : ${cacheHome()}`);
   log(`settings       : ${settingsPath()}`);
-  const list = findAppImages();
+  const list = findTargets();
   if (list.length === 0) {
-    log('appimages      : none found');
+    log('targets        : none found');
   } else {
-    log('appimages      :');
-    for (const a of list) {
-      log(`  - ${a.path}`);
-      log(`    version=${versionFromName(a.path) ?? '?'} size=${fmtBytes(a.size)}`);
+    log('targets        :');
+    for (const t of list) {
+      log(`  - [${t.kind}] ${t.path}`);
+      log(`    version=${t.version ?? '?'}`);
     }
   }
   try {
