@@ -88,9 +88,10 @@ export function applyVanillaMainMenu(enabled) {
   if (dirs.length === 0) result.errors.push('no Lunar profile settings directories found');
 
   // The background theme (and the seasonal "automatic" theme) live in a
-  // separate file shared by all profiles.
+  // separate file shared by all profiles. The theme is always pinned to
+  // vanilla; only the menu *style* follows the toggle.
   const themeFile = path.join(lunarDataDir(), 'settings', 'game', 'main_menu_theme_manager.json');
-  patchFlat(themeFile, { selected: 'vanilla', automatic: 'vanilla' }, state, result, enabled);
+  patchFlat(themeFile, { selected: 'vanilla', automatic: 'vanilla' }, state, result, true);
 
   for (const dir of dirs) {
     const file = path.join(dir, 'general.json');

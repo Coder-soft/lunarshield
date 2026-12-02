@@ -22,6 +22,8 @@ export function buildShim(patterns, opts = {}) {
   const noDevtools = opts.noDevtools === true;
   const networkBlock = opts.networkBlock !== false;
   const jarPatch = opts.jarPatch !== false;
+  const ingameOpts = opts.ingame ?? {};
+  const runtimeInstall = jarPatch || ingameOpts.hidePromos === true;
 
   const harden = hardening
     ? `
@@ -130,8 +132,8 @@ if(process.env.LUNARSHIELD_DUMP_NAV){app.whenReady().then(()=>setTimeout(()=>{tr
   };
   try{app.on('session-created',install)}catch(e){}
   try{app.whenReady().then(()=>install(session.defaultSession))}catch(e){}
-  ${jarPatch ? `${JAR_MARKER}
-  try{const __jp=require('node:path');require(__jp.join(process.resourcesPath||'', 'lunarshield','install.cjs')).install()}catch(e){}` : ''}
+  ${runtimeInstall ? `${JAR_MARKER}
+  try{const __jp=require('node:path');require(__jp.join(process.resourcesPath||'', 'lunarshield','install.cjs')).install(${JSON.stringify({ jar: jarPatch, ingame: ingameOpts })})}catch(e){}` : ''}
   ${harden}
   ${uiBlock}
   ${dumpBlock}

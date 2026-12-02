@@ -120,11 +120,17 @@ See [docs/FPS.md](docs/FPS.md) for the measured defaults and the exact keys.
 
 ### In-game main menu
 
-Lunar's menu style defaults to its own (`mainMenuStyle: LUNAR`). LunarShield
-sets `mainMenuStyle: vanillaStyle` — the vanilla main menu with Lunar elements
-overlaid — in every profile's `general.json`, and pins the theme manager
-(`main_menu_theme_manager.json`) to `vanilla` so seasonal themes cannot take
-over. Toggle: **Interface → Vanilla in-game main menu**.
+The centre menu is Lunar's own (`mainMenuStyle: LUNAR`), with the background
+theme pinned to `vanilla` (`main_menu_theme_manager.json`) so seasonal art
+cannot replace the vanilla panorama. **Interface → Vanilla in-game main menu**
+switches to `vanillaStyle` instead.
+
+The in-game overlay is a WebOSR React app unpacked at
+`~/.lunarclient/ui/<hash>/index.html`. At JVM spawn LunarShield injects
+`lunarshield-ingame.js` into that page, after the launcher's own hash check.
+It removes the Gift Gauntlet panel, the gift counter, gift/promotion labels, and
+`store.lunarclient.com` promo cards, and keeps watching the DOM for re-renders.
+Toggle: **Interface → Hide in-game gift/promo overlays**.
 
 ---
 

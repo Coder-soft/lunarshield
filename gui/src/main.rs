@@ -46,8 +46,10 @@ struct Settings {
     lock_privacy: bool,
     #[serde(default = "default_perf_profile")]
     perf_profile: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     vanilla_main_menu: bool,
+    #[serde(default = "default_true")]
+    hide_ingame_promos: bool,
     hide_sidebar_items: Vec<String>,
     hide_topbar_search: bool,
     hide_topbar_coins: bool,
@@ -72,7 +74,8 @@ impl Default for Settings {
             disable_launcher_desktop_entry: true,
             lock_privacy: true,
             perf_profile: default_perf_profile(),
-            vanilla_main_menu: true,
+            vanilla_main_menu: false,
+            hide_ingame_promos: true,
             hide_sidebar_items: Vec::new(),
             hide_topbar_search: false,
             hide_topbar_coins: false,
@@ -851,6 +854,18 @@ impl ShieldApp {
                             "Use the vanilla main-menu style instead of Lunar's custom menu",
                             self.settings.vanilla_main_menu,
                             |s| &mut s.settings.vanilla_main_menu,
+                        )
+                        .into_any_element(),
+                    );
+                }
+                if self.matches("Hide in-game gift/promo overlays") {
+                    rows.push(
+                        self.toggle_row(
+                            cx,
+                            "Hide in-game gift/promo overlays",
+                            "Remove the Gift Gauntlet panel, gift counter and corner promo cards from the in-game menu",
+                            self.settings.hide_ingame_promos,
+                            |s| &mut s.settings.hide_ingame_promos,
                         )
                         .into_any_element(),
                     );

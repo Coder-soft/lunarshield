@@ -191,6 +191,9 @@ export async function applyPatches(appDir, meta = {}) {
         noDevtools: settings.noDevtools,
         networkBlock: settings.networkBlock,
         jarPatch: settings.blockInGameTelemetry,
+        ingame: {
+          hidePromos: settings.hideIngamePromos,
+        },
         ui: {
           hideSidebarLabels: settings.hideSidebarItems,
           hideTopbarSearch: settings.hideTopbarSearch,
