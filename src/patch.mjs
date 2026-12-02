@@ -198,6 +198,7 @@ export async function applyPatches(appDir, meta = {}) {
           hideTopbarCoins: settings.hideTopbarCoins,
           hideTopbarInstances: settings.hideTopbarInstances,
           hideLaunchpadNews: settings.hideLaunchpadNews,
+          showVersionsOnLaunchpad: settings.showVersionsOnLaunchpad && !settings.hideLaunchpadNews,
           lockPrivacy: settings.lockPrivacy,
         },
       }) + main,

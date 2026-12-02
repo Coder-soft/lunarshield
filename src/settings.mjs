@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS = {
   hideTopbarCoins: false,
   hideTopbarInstances: false,
   hideLaunchpadNews: false,
+  showVersionsOnLaunchpad: false,
   showBanner: true,
 };
 
@@ -52,6 +53,7 @@ export const SETTING_LABELS = {
   hideTopbarCoins: 'Hide top bar coins',
   hideTopbarInstances: 'Hide running-instance pill',
   hideLaunchpadNews: 'Hide launchpad news',
+  showVersionsOnLaunchpad: 'Show versions & profiles on Launchpad',
   showBanner: 'Show LunarShield banner',
 };
 
@@ -81,6 +83,8 @@ export function normalize(input) {
       out.hideSidebarItems = [...SIDEBAR_ITEMS];
     }
   }
+  // Versions/profiles are shown "just like the news", so they require news on.
+  if (out.hideLaunchpadNews) out.showVersionsOnLaunchpad = false;
   return out;
 }
 

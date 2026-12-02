@@ -48,6 +48,7 @@ struct Settings {
     hide_topbar_coins: bool,
     hide_topbar_instances: bool,
     hide_launchpad_news: bool,
+    show_versions_on_launchpad: bool,
     show_banner: bool,
 }
 
@@ -69,6 +70,7 @@ impl Default for Settings {
             hide_topbar_coins: false,
             hide_topbar_instances: false,
             hide_launchpad_news: false,
+            show_versions_on_launchpad: false,
             show_banner: true,
         }
     }
@@ -252,7 +254,10 @@ impl ShieldApp {
         }
     }
 
-    fn persist(&self) {
+    fn persist(&mut self) {
+        if self.settings.hide_launchpad_news {
+            self.settings.show_versions_on_launchpad = false;
+        }
         save_settings(&self.settings);
     }
 
@@ -448,6 +453,31 @@ impl ShieldApp {
             )
     }
 
+    fn locked_row(&self, label: &'static str, desc: &'static str) -> impl IntoElement {
+        div()
+            .flex()
+            .justify_between()
+            .items_center()
+            .px_4()
+            .py_3()
+            .mb_2()
+            .rounded_lg()
+            .bg(rgb(CARD))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .opacity(0.45)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .flex_1()
+                    .child(div().text_sm().text_color(rgb(TEXT)).child(label))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(desc)),
+            )
+            .child(self.switch(false))
+    }
+
     fn section_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         match self.section {
@@ -594,6 +624,28 @@ impl ShieldApp {
                         )
                         .into_any_element(),
                     );
+                }
+                if self.matches("Show versions & profiles") {
+                    if self.settings.hide_launchpad_news {
+                        rows.push(
+                            self.locked_row(
+                                "Show versions & profiles on Launchpad",
+                                "Turn off \"Hide launchpad news\" first",
+                            )
+                            .into_any_element(),
+                        );
+                    } else {
+                        rows.push(
+                            self.toggle_row(
+                                cx,
+                                "Show versions & profiles on Launchpad",
+                                "Show your versions and instance profiles in a news-style section",
+                                self.settings.show_versions_on_launchpad,
+                                |s| &mut s.settings.show_versions_on_launchpad,
+                            )
+                            .into_any_element(),
+                        );
+                    }
                 }
                 if self.matches("Show LunarShield banner") {
                     rows.push(
