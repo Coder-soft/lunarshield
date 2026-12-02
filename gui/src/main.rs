@@ -764,6 +764,7 @@ impl Render for ShieldApp {
                 div()
                     .flex()
                     .flex_1()
+                    .min_h_0()
                     .child(
                         div()
                             .w(px(210.))
@@ -781,6 +782,7 @@ impl Render for ShieldApp {
                             .flex()
                             .flex_col()
                             .flex_1()
+                            .min_h_0()
                             .p_5()
                             .child(
                                 div()
@@ -831,6 +833,7 @@ impl Render for ShieldApp {
                                     .flex()
                                     .flex_col()
                                     .flex_1()
+                                    .min_h_0()
                                     .id("settings-rows")
                                     .overflow_y_scroll()
                                     .children(rows),
