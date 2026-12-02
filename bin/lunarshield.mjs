@@ -6,6 +6,7 @@ import { RULES, PACKAGE_JSON_PATCH, BLOCKED_PATTERNS } from '../src/rules.mjs';
 import { prepare } from '../src/prepare.mjs';
 import { inspect } from '../src/inspect.mjs';
 import { verifyPatches } from '../src/verify.mjs';
+import { installDesktop, DEFAULT_REPO } from '../src/desktop.mjs';
 import {
   dataHome,
   cacheHome,
@@ -29,6 +30,8 @@ Usage:
                                                 Check that a tree is fully patched
   lunarshield rules                             List every patch rule
   lunarshield doctor                            Environment + discovery check
+  lunarshield install-desktop [--appimage PATH] [--repo OWNER/NAME] [--force]
+                                                Put the patched client in the app menu
 
 Options:
   --appimage PATH   Explicit Lunar Client-*.AppImage (otherwise auto-detected)
@@ -55,6 +58,7 @@ function parseArgs(argv) {
     }
     if (a === '--appimage') opts.appimage = argv[++i];
     else if (a === '--dir') opts.dir = argv[++i];
+    else if (a === '--repo') opts.repo = argv[++i];
     else if (a === '--force') opts.force = true;
     else if (a === '--no-harden') opts.noHarden = true;
     else if (a === '--sandbox') opts.sandbox = true;
@@ -167,6 +171,24 @@ async function cmdRun(opts) {
   process.exitCode = code;
 }
 
+async function cmdInstallDesktop(opts) {
+  const r = await installDesktop({
+    repo: opts.repo ?? DEFAULT_REPO,
+    appImage: opts.appimage,
+    force: opts.force,
+  });
+  log('');
+  log('Added to the application menu:');
+  log(`  entry : ${r.entry}`);
+  log(`  binary: ${r.dest}`);
+  if (r.icon) log(`  icon  : ${r.icon}`);
+  if (r.release) log(`  release: ${r.release.tag} (${r.release.name})`);
+  log('');
+  log('Search for "Lunar Client (LunarShield)" in your launcher.');
+  log('Re-run with --force after a new release to refresh it.');
+  log('');
+}
+
 async function cmdDoctor() {
   log('');
   log('lunarshield doctor');
@@ -229,6 +251,9 @@ async function main() {
       break;
     case 'doctor':
       await cmdDoctor();
+      break;
+    case 'install-desktop':
+      await cmdInstallDesktop(opts);
       break;
     default:
       warn(`unknown command: ${cmd}`);

@@ -67,6 +67,9 @@ downloader beyond the game artifacts themselves.
   the run. You will never get a "patched" tree whose analytics were actually
   left on.
 - `verify` re-reads the patched tree and checks every rule independently.
+- The `lunar.jar` rewrite is deterministic: it only changes the telemetry/Sentry
+  host constants in the class constant pool and rebuilds a valid zip. It runs
+  after the launcher's hash check, just before `java` is spawned.
 
 ## Recommendation
 

@@ -77,10 +77,9 @@ sudo tee /etc/systemd/system/lunarshield-update.timer >/dev/null <<EOF
 Description=Daily LunarShield update check
 
 [Timer]
-OnCalendar=*-*-* 06:00:00
-OnCalendar=*-*-* 18:00:00
+OnCalendar=*-*-* 00,06,12,18:00:00
 Persistent=true
-RandomizedDelaySec=900
+RandomizedDelaySec=300
 Unit=lunarshield-update.service
 
 [Install]

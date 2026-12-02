@@ -1,7 +1,8 @@
 # Automatic update → patch → GitHub release (on e3)
 
-The `lunarshield-update.timer` on **e3** runs twice a day (06:00 and 18:00 PKT;
-the box is off 03:00–05:00). Each run:
+The `lunarshield-update.timer` on **e3** runs **every 6 hours** (00:00, 06:00,
+12:00, 18:00 PKT; the box is off 03:00–05:00, so `Persistent=true` catches a
+missed run). Each run:
 
 1. Asks Lunar's own API for the updater feed
    (`/launcher/metadata/misc` → `updater.feedUrl` + `channel`).

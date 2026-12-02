@@ -191,12 +191,27 @@ Prebuilt, patched AppImages are published automatically at
 **<https://github.com/Coder-soft/lunarshield/releases>** (one release per
 Lunar Client version, with a `.sha256` and a `.manifest.json`).
 
+### Add it to your application menu
+
+```bash
+lunarshield install-desktop
+```
+
+This downloads the latest patched release to
+`~/.local/share/lunarshield/app/`, extracts its icon, and writes
+`~/.local/share/applications/lunarshield.desktop`. Search your launcher for
+**Lunar Client (LunarShield)**.
+
+Re-run with `--force` after a new release to refresh it (or point
+`--appimage` at a patched AppImage you built yourself).
+
 ## Automated releases (e3)
 
 `scripts/lunar-release.mjs` checks Lunar's updater feed, downloads and verifies
 a new AppImage, patches it, rebuilds a runnable AppImage, and publishes a
-GitHub release. It runs on **e3** twice a day via
-`lunarshield-update.timer`.
+GitHub release. It runs on **e3** **every 6 hours** (00:00, 06:00, 12:00,
+18:00 PKT) via `lunarshield-update.timer`. The box is off 03:00–05:00, and
+`Persistent=true` catches the missed 00:00/06:00 boundary.
 
 ```bash
 node scripts/lunar-release.mjs --check                 # what is latest?
